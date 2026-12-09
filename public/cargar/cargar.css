@@ -1,0 +1,84 @@
+/* Cargar turno · estilos de la pantalla de carga rápida (usa las variables del sistema y del vidrio) */
+.cg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cg-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.cg-chip{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:58px;padding:12px 14px;border-radius:16px;overflow:hidden;text-align:left;color:var(--text);
+  background:var(--gl-in,var(--card2));border:1px solid var(--gl-bd,var(--line2));box-shadow:inset 0 1px 0 var(--gl-hi,transparent);transition:transform .12s,box-shadow .2s,border-color .2s}
+.cg-chip b{font-size:15.5px;font-weight:600;line-height:1.2}
+.cg-chip small{color:var(--gold-ink,var(--sub));font-weight:650;font-variant-numeric:tabular-nums}
+.cg-chip:active{transform:scale(.96)}
+.cg-chip.on{border-color:var(--gold,#13b957);background:linear-gradient(150deg,rgba(61,220,132,.3),rgba(61,220,132,.08));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 0 1px var(--gold,#13b957)}
+.cg-grid .cg-chip.on::after{content:"✓";position:absolute;top:8px;right:11px;font-weight:700;color:var(--gold-ink,#13b957)}
+.cg-row .cg-chip{min-height:0;flex-direction:row;align-items:center;gap:8px;padding:10px 15px;border-radius:999px}
+.cg-sg{border-radius:14px!important}
+.cg-in{min-height:44px;padding:0 14px;border-radius:14px;color:var(--text);outline:none;font-size:16px;background:var(--gl-in,var(--card2));border:1px solid var(--gl-bd,var(--line2));box-shadow:inset 0 1px 0 var(--gl-hi,transparent)}
+.cg-date{flex:1;min-width:130px}.cg-time{width:120px;font-variant-numeric:tabular-nums;text-align:center;font-size:20px;font-weight:650}
+.cg-now{background:linear-gradient(180deg,#d6ffe5,#0fa84a)!important;border-color:rgba(255,255,255,.45)!important;color:#04130a!important}
+.cg-det summary{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;list-style:none;color:var(--sub);font-size:14px}
+.cg-det summary::-webkit-details-marker{display:none}.cg-det summary b{color:var(--text);font-size:16px}
+.cg-det>.pad{padding:0 16px 8px}
+html[data-theme] .seg.cg-st button.on[data-v=pending]{color:var(--gold-ink,#13b957)!important;box-shadow:inset 0 1px 0 var(--gl-hi,transparent),0 0 0 1px var(--gold,#13b957),0 4px 14px rgba(0,0,0,.25)!important}
+html[data-theme] .seg.cg-st button.on[data-v=done]{color:var(--ok)!important;box-shadow:inset 0 1px 0 var(--gl-hi,transparent),0 0 0 1px var(--ok),0 4px 14px rgba(0,0,0,.25)!important}
+html[data-theme] .seg.cg-st button.on[data-v=no_show]{color:var(--warn)!important;box-shadow:inset 0 1px 0 var(--gl-hi,transparent),0 0 0 1px var(--warn),0 4px 14px rgba(0,0,0,.25)!important}
+html[data-theme] .seg.cg-st button.on[data-v=cancelled]{color:var(--bad,#ff6b5f)!important;box-shadow:inset 0 1px 0 var(--gl-hi,transparent),0 0 0 1px var(--bad,#ff6b5f),0 4px 14px rgba(0,0,0,.25)!important}
+.cg-st button{font-size:13px;padding:10px 2px}
+
+/* Página aparte */
+a.glassbtn{display:grid;place-items:center;text-decoration:none;color:inherit}
+#backBtn{margin-left:auto}
+.cg-top{display:block}
+.cg-keys{display:none;text-align:center;color:var(--sub);font-size:13px;margin:12px 0 0}
+.cg-keys kbd{font:inherit;font-size:12px;padding:2px 7px;border-radius:7px;border:1px solid var(--gl-bd,var(--line2));background:var(--gl-in,var(--card2))}
+@media(hover:hover) and (pointer:fine){.cg-keys{display:block}.cg-chip:hover{border-color:var(--gold,#13b957);transform:translateY(-1px)}.cg-chip:active{transform:scale(.97)}}
+/* PC: mismo zoom que el resto del panel (app.css lo achica al 75% y desktop.css lo corrige) */
+@media(min-width:820px){html{zoom:1}}
+@media(min-width:820px) and (max-width:1279px){html[data-role=admin]{zoom:.85}}
+/* PC: dos columnas, más ancho, título y modo en una sola línea */
+@media(min-width:900px){
+  html[data-role=admin] .wrap{max-width:1180px;padding-left:40px;padding-right:40px}
+  .cg-top{display:flex;align-items:center;justify-content:space-between;gap:32px;margin-bottom:4px}
+  .cg-top .seg{width:min(440px,44%);margin:0!important;flex:none}
+  .cg-cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 48px;align-items:start}
+  .cg-col>.sec:first-child{margin-top:6px}
+  .cg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cg-chip{min-height:64px}.cg-row .cg-chip{min-height:0}
+  .cg-pricebox{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:end}
+  .cg-pricebox .field{margin-top:0!important}
+  .cg-pricebox:has(#cg-pay.hidden){grid-template-columns:1fr}
+}
+@media(min-width:1500px){html[data-role=admin] .wrap{max-width:1320px}.cg-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* ===== PC: TODO en una sola pantalla, SIN scroll (el script de cargar.js lo achica solo si hace falta) =====
+   La clase html.cg-fit la pone cargar.js solo en PC (ventana ancha, con mouse) y con el formulario ya cargado.
+   En celular no se activa nunca. */
+html.cg-fit,html.cg-fit body{height:100%;min-height:0;overflow:hidden}
+html.cg-fit .wrap{box-sizing:border-box;padding-top:calc(var(--sat) + 8px);padding-bottom:14px}
+/* el ancho visual se mantiene aunque el script achique (--cgz = factor de achique) */
+html.cg-fit[data-role=admin] .wrap{max-width:calc(1180px / var(--cgz,1))}
+@media(min-width:1500px){html.cg-fit[data-role=admin] .wrap{max-width:calc(1320px / var(--cgz,1))}}
+/* menos aire vertical (el margen de 18px de la primera sección viene inline, por eso !important) */
+html.cg-fit .cg-col>.sec{margin-top:12px!important}
+html.cg-fit .cg-col>.sec:first-child{margin-top:2px!important}
+html.cg-fit .cg-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+html.cg-fit .cg-chip{min-height:50px;padding:8px 12px}
+html.cg-fit .cg-row .cg-chip{min-height:0;padding:8px 14px}
+html.cg-fit .field input:not([type=checkbox]){min-height:42px}
+html.cg-fit .group.pad{padding:12px 16px}
+html.cg-fit .btn{min-height:46px}
+/* lo que aparece y desaparece NO debe mover el resto: error con alto reservado y sugerencias flotando encima */
+html.cg-fit .err{min-height:20px;margin-top:6px}
+html.cg-fit .group:has(#cg-sug){position:relative;overflow:visible}
+html.cg-fit #cg-sug{position:absolute;left:16px;right:16px;z-index:6;padding:6px 0;background:var(--card);border-radius:12px}
+html.cg-fit #cg-sug:empty{display:none}
+
+/* PC: la lista de Productos flota encima (no empuja ni achica el resto) */
+html.cg-fit .cg-det{position:relative;overflow:visible}
+html.cg-fit .cg-det[open]>.pad{position:absolute;left:0;right:0;top:100%;margin-top:6px;z-index:7;padding:6px 16px 10px;background:var(--card2);border:1px solid var(--line2,var(--line));border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.55);display:grid;grid-template-columns:1fr 1fr;gap:0 22px}
+
+/* "Es otra persona": crea un contacto nuevo aunque el número ya exista */
+.cg-new{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px;line-height:1.35;color:var(--muted,#9a9aa2);cursor:pointer}
+.cg-new input{margin-top:2px;width:18px;height:18px;flex:none;accent-color:var(--gold,#13b957)}
+
+/* Canje de fidelidad: aviso del beneficio ya aplicado */
+.cg-canje{margin-top:18px;padding:12px 14px;border-radius:16px;border:1px solid #13b957;background:rgba(19,185,87,.12);display:flex;flex-direction:column;gap:3px}
+.cg-canje b{color:#ffdf00}
+.cg-canje span{font-size:13px;opacity:.9;line-height:1.35}
