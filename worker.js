@@ -58,7 +58,13 @@ const sha256 = async v => [...new Uint8Array(await crypto.subtle.digest('SHA-256
 async function migrateV1(db, had) {
   const has = t => had.has(t), q = [];
   q.push(db.prepare("INSERT INTO bp_staff(id,name,role,pin_hash) SELECT 't_owner','Santi','owner','bf|'||pin_hash FROM bf_settings WHERE id=1"));
-  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'name','BarberFlowBR' UNION ALL SELECT 'commission','50' UNION ALL SELECT 'book_days','3' UNION ALL SELECT 'instagram','' UNION ALL SELECT 'late_mode','fee' UNION ALL SELECT 'late_hours','1' UNION ALL SELECT 'late_pct','50' UNION ALL SELECT 'address',COALESCE(address,'') FROM bf_settings WHERE id=1 UNION ALL SELECT 'phone',COALESCE(phone,'') FROM bf_settings WHERE id=1 UNION ALL SELECT 'sec_q',recovery_q FROM bf_settings WHERE id=1 AND COALESCE(recovery_q,'')<>'' UNION ALL SELECT 'sec_a','bf|'||recovery_a_hash FROM bf_settings WHERE id=1 AND COALESCE(recovery_a_hash,'')<>''"));
+  // Sin UNION ALL ni VALUES de varias filas: D1 limita los términos de un SELECT compuesto. Una sentencia por dato (van todas en el mismo db.batch).
+  for (const [k, v] of [['name', 'BarberFlowBR'], ['commission', '50'], ['book_days', '3'], ['instagram', ''], ['late_mode', 'fee'], ['late_hours', '1'], ['late_pct', '50']])
+    q.push(db.prepare('INSERT OR REPLACE INTO bp_settings(k,v) VALUES(?,?)').bind(k, v));
+  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'address',COALESCE(address,'') FROM bf_settings WHERE id=1"));
+  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'phone',COALESCE(phone,'') FROM bf_settings WHERE id=1"));
+  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'sec_q',recovery_q FROM bf_settings WHERE id=1 AND COALESCE(recovery_q,'')<>''"));
+  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'sec_a','bf|'||recovery_a_hash FROM bf_settings WHERE id=1 AND COALESCE(recovery_a_hash,'')<>''"));
   q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'schedule',COALESCE(NULLIF(schedule_json,''),?) FROM bf_settings WHERE id=1").bind(JSON.stringify({ 2: [['15:00', '20:00']], 3: [['15:00', '20:00']], 4: [['10:00', '12:00'], ['15:00', '20:00']], 5: [['10:00', '20:00']], 6: [['10:00', '20:00']] })));
   if (has('bf_services')) q.push(db.prepare("INSERT OR IGNORE INTO bp_services(id,name,price,duration,online,addon,description,photo) SELECT id,name,price,duration,COALESCE(online,1),0,CASE id WHEN 's1' THEN 'Corte a tu estilo' WHEN 's2' THEN 'Corte + arreglo de barba' WHEN 's4' THEN 'Mechas a tu estilo' WHEN 's5' THEN 'Color global' END,CASE id WHEN 's1' THEN 'static-corte' WHEN 's2' THEN 'static-cortebarba' WHEN 's4' THEN 'static-mechas' WHEN 's5' THEN 'static-global' END FROM bf_services"));
   if (has('bf_clients')) q.push(db.prepare("INSERT OR IGNORE INTO bp_clients(id,name,whatsapp,visits,no_shows,total_spent,last_visit) SELECT id,name,whatsapp,COALESCE(visits,0),COALESCE(no_shows,0),COALESCE(total_spent,0),last_visit FROM bf_clients"));
@@ -70,14 +76,15 @@ async function migrateV1(db, had) {
     if (has('bf_clients')) q.push(db.prepare("INSERT OR IGNORE INTO bp_subs(id,role,ref,endpoint,p256dh,auth,created_at) SELECT s.id,'client',substr(c.whatsapp,-10),s.endpoint,s.p256dh,s.auth,s.created_at FROM bf_push_subs s JOIN bf_clients c ON c.id=s.client_id WHERE s.role='client'"));
   }
   if (has('bf_notifications')) q.push(db.prepare("INSERT OR IGNORE INTO bp_notif(id,staff_id,kind,body,seen,created_at,pushed,title) SELECT id,'t_owner',CASE WHEN kind LIKE '%cancel%' THEN 'cancel' ELSE 'turno' END,body,seen,created_at,1,title FROM (SELECT * FROM bf_notifications ORDER BY created_at DESC LIMIT 60)"));
-  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) VALUES('svc_v3','1'),('svc_v4','1'),('seed_media','1'),('migrado_v1',?)").bind(new Date().toISOString()));
+  for (const [k, v] of [['svc_v3', '1'], ['svc_v4', '1'], ['seed_media', '1'], ['migrado_v1', new Date().toISOString()]])
+    q.push(db.prepare('INSERT OR REPLACE INTO bp_settings(k,v) VALUES(?,?)').bind(k, v));
   await db.batch(q);
   // Los turnos migrados ya pasaron por el viejo sistema: no se les mandan recordatorios ni avisos de golpe.
   await db.prepare("UPDATE bp_appts SET reminded=1 WHERE id IN (SELECT id FROM bf_appointments)").run().catch(() => {});
 }
 
 // Subí este valor cada vez que agregues una tabla, columna, índice o dato inicial en init(): así se vuelve a correr una vez.
-const SCHEMA_V = 'v12-bf2';
+const SCHEMA_V = 'v12-bf3';
 let ready = false;
 async function init(db) {
   if (ready) return;
@@ -135,7 +142,9 @@ async function init(db) {
       const q = [db.prepare('INSERT INTO bp_staff(id,name,role,pin_hash) VALUES(?,?,?,?)').bind('t_owner', 'Santi', 'owner', await hash('1234'))];
       for (const [id, name, price, dur, desc, ph, add] of NEW_SERVICES)
         q.push(db.prepare('INSERT INTO bp_services(id,name,price,duration,description,photo,addon) VALUES(?,?,?,?,?,?,?)').bind(id, name, price, dur, desc, 'static-' + ph, add));
-      q.push(db.prepare('INSERT INTO bp_settings(k,v) VALUES(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?)').bind('name', 'BarberFlowBR', 'commission', '50', 'schedule', JSON.stringify({ 2: [['15:00', '20:00']], 3: [['15:00', '20:00']], 4: [['10:00', '12:00'], ['15:00', '20:00']], 5: [['10:00', '20:00']], 6: [['10:00', '20:00']] }), 'address', '', 'instagram', '', 'phone', '', 'book_days', '3', 'late_mode', 'fee', 'late_hours', '1', 'late_pct', '50'));
+      const sched = JSON.stringify({ 2: [['15:00', '20:00']], 3: [['15:00', '20:00']], 4: [['10:00', '12:00'], ['15:00', '20:00']], 5: [['10:00', '20:00']], 6: [['10:00', '20:00']] });
+      for (const [k, v] of [['name', 'BarberFlowBR'], ['commission', '50'], ['schedule', sched], ['address', ''], ['instagram', ''], ['phone', ''], ['book_days', '3'], ['late_mode', 'fee'], ['late_hours', '1'], ['late_pct', '50']])
+        q.push(db.prepare('INSERT INTO bp_settings(k,v) VALUES(?,?)').bind(k, v));
       await db.batch(q);
     }
   }
