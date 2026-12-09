@@ -1,954 +1,1537 @@
-// BarberFlowBR — Worker bundle V4 exact visual match (guía + correcciones adicionales).
-// This file is the actual deployment entrypoint. D1 is read from env.DB.
-const ROOT = "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"refresh\" content=\"0; url=/reservar/\"><title>BarberFlowBR v16</title></head><body><p>BarberFlowBR</p></body></html>\n";
-// CONFIGURACIÓN DE FOTOS/LOGO: reemplazá SOLO GITHUB_REPO por el repositorio real.
-// Las fotos se buscan automáticamente por nombre: catalogo/corte-comun.jpg, corte-barba.jpg, color.jpg, mechas.jpg, global.jpg.
-const GITHUB_REPO = 'luigiedlp-prog/barberflowbr';
-const GITHUB_BRANCH = 'main';
-const GITHUB_ASSET_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/catalogo/`;
-const GITHUB_LOGO_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/logo.png`;
-const GITHUB_CIRCULAR_LOGO_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/logo-circular.png`;
+// BarberFlowBR 2.0 · Cloudflare Worker + D1 (solo D1: sin KV ni R2) · Modus Grid
+import { FIN_GATED, finGuard, finRoute, finState, finStrip } from './finpin.js';
+import { LOY_SCHEMA, loyCredit, loyReconcile, loyDrain, loyRoute } from './loyalty.js';
+const TZ = 'America/Argentina/Buenos_Aires';
+const J = (s, d, h = {}) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h } });
+const err = (s, m) => Object.assign(new Error(m), { status: s });
+const uid = p => p + '_' + crypto.randomUUID().slice(0, 8);
+const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const tm = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const now = () => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute };
+};
+const rng = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7); return { w: x.toISOString().slice(0, 10), m: d.slice(0, 8) + '01' }; };
+async function hash(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bp|' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 
-const RESERVAR = "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"theme-color\" content=\"#07100b\"><title>Reservar · BarberFlowBR</title><link rel=\"manifest\" href=\"/manifest-reservar.webmanifest\"><link rel=\"apple-touch-icon\" href=\"/icon.png\"><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-title\" content=\"BarberFlowBR\"><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black\"><style>\n:root{--bg:#060a08;--panel:rgba(20,25,22,.82);--panel2:rgba(255,255,255,.055);--line:rgba(255,255,255,.105);--text:#f7faf8;--muted:#9da7a1;--green:#009c3b;--green2:#13b957;--yellow:#ffdf00;--red:#ff453a;--shadow:0 22px 60px rgba(0,0,0,.32)}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(700px 500px at -10% -10%,#063b20,transparent 65%),radial-gradient(650px 520px at 110% 0%,#0a1724,transparent 65%),linear-gradient(180deg,#060a08,#08100c 55%,#050806);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,\"SF Pro Text\",\"Segoe UI\",Arial,sans-serif;min-height:100vh}.wrap{width:min(680px,100%);margin:auto;padding:calc(18px + env(safe-area-inset-top)) 15px calc(44px + env(safe-area-inset-bottom))}.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-weight:950;letter-spacing:-.8px;font-size:21px;display:flex;align-items:center;min-height:30px}.brandLogo{display:block;width:auto;height:auto;max-width:280px;max-height:58px;object-fit:contain}.brand span{background:linear-gradient(105deg,#009c3b,#ffdf00,#fff,#1c55a8);-webkit-background-clip:text;background-clip:text;color:transparent}.sub{color:var(--muted);font-size:13px;margin-top:3px}.bell{position:relative;width:44px;height:44px;border-radius:15px;background:#ffffff0d;border:1px solid var(--line);color:#fff;font-size:19px;backdrop-filter:blur(20px);flex:0 0 auto}.badge{position:absolute;right:-4px;top:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:10px;background:var(--red);font-size:10px;display:flex;align-items:center;justify-content:center;font-weight:900;border:2px solid #08100c}.hero{padding:25px 2px 7px}.eyebrow{font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:#7fc995}.hero h1{font-size:35px;line-height:1.02;letter-spacing:-1.7px;margin:7px 0 8px}.hero p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}.progress{display:flex;gap:6px;margin:17px 0 4px}.progress i{height:4px;flex:1;border-radius:99px;background:#ffffff16}.progress i.on{background:linear-gradient(90deg,var(--green),var(--green2))}.section{margin-top:18px}.sectionHead{display:flex;align-items:end;justify-content:space-between;gap:10px;margin:0 3px 9px}.sectionHead h2{margin:0;font-size:18px;letter-spacing:-.4px}.sectionHead small{color:var(--muted);font-size:11px}.card{background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:14px;box-shadow:var(--shadow);backdrop-filter:blur(25px);-webkit-backdrop-filter:blur(25px)}.service{width:100%;display:flex;align-items:center;gap:12px;text-align:left;color:inherit;padding:14px;border-radius:20px;border:1px solid transparent;background:var(--panel2);margin:8px 0;transition:.18s}.svcPhoto{width:96px;height:96px;border-radius:17px;object-fit:cover;display:block;flex:0 0 auto;background:#ffffff0a;border:1px solid var(--line)}.svcDesc{display:block;color:var(--muted);font-size:11px;line-height:1.3;margin-top:3px}.service:first-child{margin-top:0}.service:last-child{margin-bottom:0}.service:active{transform:scale(.985)}.service.selected{border-color:#16b85880;background:#009c3b20;box-shadow:inset 0 0 0 1px #009c3b22}.svcIcon{width:39px;height:39px;border-radius:13px;background:#ffffff0a;display:grid;place-items:center;font-size:18px;flex:0 0 auto}.service.selected .svcIcon{background:#009c3b30}.svcText{min-width:0;flex:1}.svcText b{display:block;font-size:15px}.svcText small{display:block;color:var(--muted);margin-top:3px}.price{margin-left:auto;font-weight:850;white-space:nowrap;font-size:14px}.check{width:21px;height:21px;border-radius:50%;border:1px solid #ffffff20;display:grid;place-items:center;color:transparent;font-size:12px;flex:0 0 auto}.selected .check{background:var(--green);border-color:var(--green);color:#fff}.dates{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.dateBtn{min-height:74px;border:1px solid var(--line);border-radius:17px;background:#ffffff07;color:inherit;text-align:left;padding:11px}.dateBtn b{display:block;font-size:15px}.dateBtn small{display:block;color:var(--muted);font-size:11px;margin-top:5px;line-height:1.25}.dateBtn.selected{background:#009c3b1f;border-color:#13b95790}.dateBtn:disabled{opacity:.45}.timeStatus{font-size:12px;color:var(--muted);margin:0 3px 12px}.timeGroup+.timeGroup{margin-top:17px}.groupTitle{font-size:11px;font-weight:850;text-transform:uppercase;letter-spacing:.1em;color:#8e9993;margin:0 3px 8px}.times{display:flex;flex-wrap:wrap;gap:8px}.time{min-width:73px;flex:1 0 calc(25% - 8px);max-width:100px;padding:12px 7px;border-radius:14px;border:1px solid var(--line);background:#ffffff08;color:var(--text);font-weight:800;font-size:14px}.time.selected{background:var(--green);border-color:var(--green);box-shadow:0 7px 20px #009c3b30}.empty{color:var(--muted);font-size:13px;margin:0;padding:8px 3px}.locked{opacity:.45}.field{margin:12px 0}.field label{display:block;color:#b9c1bc;font-size:12px;font-weight:700;margin:0 4px 6px}.field input{width:100%;border:1px solid var(--line);background:#ffffff08;color:var(--text);border-radius:15px;padding:14px;outline:0;font-size:15px}.field input:focus{border-color:#19b95b88;box-shadow:0 0 0 3px #009c3b18}.prefix{max-width:94px}.row{display:flex;gap:8px}.row>*{flex:1}.hint{display:block;color:var(--muted);font-size:11px;margin:5px 4px 0}.warning{background:#ffdf000c;border:1px solid #ffdf0030;border-radius:16px;padding:12px 13px;line-height:1.45;color:#ddd7a0;font-size:12px;margin-top:13px}.summary{position:sticky;bottom:10px;margin-top:18px;padding:14px;border-radius:21px;background:rgba(9,14,11,.93);border:1px solid #ffffff18;box-shadow:0 18px 50px #0008;backdrop-filter:blur(24px);z-index:3}.summaryTop{display:flex;justify-content:space-between;gap:12px;align-items:center}.summaryTitle{font-size:12px;color:var(--muted)}.summaryName{font-weight:850;margin-top:2px}.summaryPrice{font-weight:900;font-size:17px}.summaryMeta{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.pill{background:#ffffff08;border:1px solid var(--line);border-radius:99px;padding:6px 9px;color:#dce2de;font-size:11px}.btn{width:100%;padding:14px 16px;border-radius:16px;font-weight:850;font-size:14px;border:1px solid var(--line);margin-top:10px}.primary{background:linear-gradient(180deg,#11b957,#009c3b);color:#fff;border-color:#16b957}.secondary{background:#ffffff08;color:#fff}.danger{background:#ff453a16;color:#ff8b83}.btn:disabled{opacity:.4}.error{color:#ff8179;font-size:13px;margin-top:9px}.miniActions{display:flex;gap:8px;margin-top:12px}.miniActions .btn{margin-top:0}.success{text-align:center;padding:10px 2px}.successIcon{width:74px;height:74px;margin:5px auto 14px;border-radius:25px;background:#009c3b22;border:1px solid #13b95755;display:grid;place-items:center;font-size:42px;color:#35d875}.ticket{margin-top:17px;text-align:left;background:#ffffff07;border:1px solid var(--line);border-radius:19px;padding:15px}.ticketRow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.ticketRow:last-child{border-bottom:0}.ticketRow span{color:var(--muted)}.address{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);line-height:1.55}.note{padding:13px 0;border-bottom:1px solid var(--line)}.note:last-child{border-bottom:0}.note button{margin-top:8px;padding:9px 11px;font-size:12px}.read{opacity:.62}.link{color:#72c7ff;text-decoration:none;font-weight:750}.hidden{display:none}@media(max-width:390px){.brandLogo{max-width:230px;max-height:48px}.hero h1{font-size:31px}.time{min-width:66px}.dates{gap:6px}.dateBtn{padding:10px 8px}}@media(min-width:560px){.wrap{padding-left:22px;padding-right:22px}.time{flex:0 0 82px}}\n/* BarberFlowBR V3 — visual layer only */\n:root{--blue:#1456d9;--blue2:#2787ff;--gold:#ffdf00;--green:#00b84a;--green2:#16e66d}\nbody{font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif;background:radial-gradient(650px 420px at 0% 0%,rgba(0,184,74,.20),transparent 65%),radial-gradient(600px 450px at 100% 18%,rgba(20,86,217,.18),transparent 64%),radial-gradient(500px 420px at 50% 100%,rgba(255,223,0,.09),transparent 70%),linear-gradient(180deg,#020504,#07100b 55%,#020604)}\nbody:before{content:\"\";position:fixed;z-index:-1;inset:-15%;pointer-events:none;background:linear-gradient(125deg,transparent 20%,rgba(0,184,74,.055) 32%,transparent 44%,rgba(255,223,0,.045) 63%,transparent 74%,rgba(20,86,217,.05) 84%,transparent);transform:rotate(-8deg);filter:blur(12px)}\n.wrap{padding-top:calc(12px + env(safe-area-inset-top))}.top{padding:8px 0 13px;border-bottom:1px solid rgba(0,184,74,.28);position:relative}.top:after{content:\"\";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--green),var(--gold),var(--blue2),transparent);box-shadow:0 0 18px rgba(0,184,74,.35)}\n.brand{min-height:56px}.brandLogo{max-width:265px;max-height:58px;filter:drop-shadow(0 5px 18px rgba(0,0,0,.35))}.sub{font-size:12px;letter-spacing:.02em}.bell{background:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,.035));border-color:rgba(0,184,74,.32);box-shadow:0 8px 24px rgba(0,0,0,.22)}\n.hero{padding:22px 2px 5px}.hero:before{content:\"\"}.hero h1{font-weight:900}.eyebrow{color:#72f59b}.progress i{height:5px}.progress i.on{background:linear-gradient(90deg,var(--green),var(--gold),var(--blue2));box-shadow:0 0 12px rgba(0,184,74,.22)}\n.section{margin-top:21px}.sectionHead h2{font-size:19px}.card{background:linear-gradient(145deg,rgba(12,24,19,.86),rgba(5,13,10,.76));border-color:rgba(120,255,177,.13);box-shadow:0 18px 50px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.035)}\n.service{padding:12px;border-radius:18px;background:linear-gradient(135deg,rgba(255,255,255,.055),rgba(255,255,255,.025));border-color:rgba(255,255,255,.06)}.service.selected{border-color:rgba(0,230,103,.75);background:linear-gradient(135deg,rgba(0,184,74,.19),rgba(20,86,217,.08));box-shadow:inset 0 0 0 1px rgba(255,223,0,.12),0 8px 24px rgba(0,184,74,.10)}.svcPhoto{width:82px;height:82px;border-radius:16px;border:1px solid rgba(255,223,0,.20);box-shadow:0 7px 20px rgba(0,0,0,.22)}.svcText b{font-size:16px}.price{font-size:15px;color:#fff}.check{width:23px;height:23px}.selected .check{background:linear-gradient(145deg,var(--green),var(--green2));box-shadow:0 0 15px rgba(0,230,103,.28)}\n.dateBtn{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.09);border-radius:15px;text-align:center}.dateBtn.selected{background:linear-gradient(145deg,rgba(0,184,74,.25),rgba(20,86,217,.10));border-color:rgba(0,230,103,.7);box-shadow:0 8px 20px rgba(0,184,74,.10)}.time{border-radius:13px;background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.09)}.time.selected{background:linear-gradient(145deg,var(--green),#009c3b);border-color:#52f28e;box-shadow:0 7px 24px rgba(0,184,74,.24)}\n.field input{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.10);border-radius:14px}.warning{background:linear-gradient(135deg,rgba(255,223,0,.08),rgba(0,156,59,.04));border-color:rgba(255,223,0,.20)}.summary{background:linear-gradient(145deg,rgba(4,15,10,.96),rgba(5,11,19,.95));border-color:rgba(0,184,74,.28);box-shadow:0 -10px 45px rgba(0,0,0,.32),0 0 0 1px rgba(255,223,0,.04)}.btn{border-radius:15px}.primary{background:linear-gradient(110deg,#00a83f,#00d65b);border-color:rgba(255,255,255,.16);box-shadow:0 10px 28px rgba(0,184,74,.24)}\n.success{padding:18px 14px 20px}.successIcon{width:112px;height:112px;margin:4px auto 18px;border-radius:50%;padding:9px;background:radial-gradient(circle,rgba(0,184,74,.30),rgba(2,9,6,.95) 68%);border:2px solid var(--gold);box-shadow:0 0 0 5px rgba(0,184,74,.10),0 0 38px rgba(0,184,74,.22);font-size:0}.successIcon img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover}.ticket{background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(0,184,74,.035));border-color:rgba(0,184,74,.18)}\n\n@media(max-width:390px){.brandLogo{max-width:220px;max-height:48px}.svcPhoto{width:76px;height:76px}.hero h1{font-size:30px}}\n\n/* V3 PREMIUM VISUAL — same architecture/functions */\n:root{--br-green:#00d95f;--br-green2:#08a94d;--br-yellow:#ffe000;--br-blue:#1d73ff;--br-blue2:#00b7ff;--br-purple:#a66cff}\nbody{font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Arial,sans-serif!important;background:radial-gradient(800px 520px at -5% -8%,rgba(0,217,95,.19),transparent 60%),radial-gradient(720px 500px at 108% 8%,rgba(29,115,255,.15),transparent 62%),radial-gradient(600px 450px at 50% 100%,rgba(255,224,0,.075),transparent 65%),linear-gradient(180deg,#010303,#06100c 55%,#020504)!important;color:#f7faf8}\nbody:before{content:\"\";position:fixed;inset:-15%;pointer-events:none;background:linear-gradient(126deg,transparent 18%,rgba(0,217,95,.05) 30%,transparent 42%,rgba(255,224,0,.04) 60%,transparent 72%,rgba(29,115,255,.05) 84%,transparent);filter:blur(9px);transform:rotate(-7deg);z-index:-1}.wrap{width:min(720px,100%)!important;padding:calc(10px + env(safe-area-inset-top)) 12px calc(48px + env(safe-area-inset-bottom))!important}.top{padding:8px 2px 13px!important;border-bottom:1px solid rgba(0,217,95,.25);position:relative}.top:after{content:\"\";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:linear-gradient(90deg,var(--br-green),var(--br-yellow) 48%,var(--br-blue) 76%,transparent);box-shadow:0 0 18px rgba(0,217,95,.3)}.brand{min-height:60px!important}.brandLogo{max-width:300px!important;max-height:62px!important;filter:drop-shadow(0 5px 18px rgba(0,0,0,.55))}.sub{font-size:12px!important;color:#aebbb4!important}.bell{width:47px!important;height:47px!important;border-radius:50%!important;border:2px solid var(--br-green)!important;background:rgba(255,255,255,.06)!important;box-shadow:0 0 0 4px rgba(0,217,95,.05),0 8px 24px rgba(0,0,0,.35)!important}.hero{padding:22px 10px 10px!important;margin-top:4px!important;border-radius:25px!important;background:linear-gradient(135deg,rgba(0,217,95,.10),rgba(0,39,118,.11) 55%,rgba(255,224,0,.05))!important;position:relative;overflow:hidden}.hero:after{content:\"\";position:absolute;inset:0;background:linear-gradient(118deg,transparent 0 30%,rgba(0,217,95,.045) 43%,transparent 55%,rgba(255,224,0,.035) 68%,transparent 80%);pointer-events:none}.hero h1{font-weight:900!important}.eyebrow{color:#71f59a!important}.progress i{height:5px!important;background:rgba(255,255,255,.09)!important}.progress i.on{background:linear-gradient(90deg,var(--br-green),var(--br-yellow))!important;box-shadow:0 0 14px rgba(0,217,95,.3)}.section{margin-top:19px!important}.sectionHead h2{font-size:19px!important;font-weight:850!important}.card{border-radius:23px!important;background:linear-gradient(145deg,rgba(9,22,17,.88),rgba(3,11,9,.86))!important;border-color:rgba(255,255,255,.10)!important;box-shadow:0 18px 50px rgba(0,0,0,.32),inset 0 1px rgba(255,255,255,.035)!important}.service{border-radius:18px!important;background:rgba(255,255,255,.035)!important;border:1px solid rgba(255,255,255,.08)!important;padding:11px!important}.service.selected{background:linear-gradient(100deg,rgba(0,217,95,.18),rgba(0,156,59,.06))!important;border-color:rgba(0,217,95,.7)!important;box-shadow:inset 0 0 0 1px rgba(0,217,95,.15),0 8px 22px rgba(0,217,95,.08)!important}.svcPhoto{width:74px!important;height:74px!important;border-radius:15px!important;border:1px solid rgba(255,224,0,.32)!important}.svcText b{font-size:15px!important}.price{font-size:14px!important;font-weight:900!important}.check{border-color:rgba(255,255,255,.20)!important}.selected .check{background:var(--br-green)!important;border-color:var(--br-green)!important;box-shadow:0 0 15px rgba(0,217,95,.28)}.dates{grid-template-columns:repeat(3,1fr)!important;gap:8px!important}.dateBtn{min-height:70px!important;border-radius:16px!important;background:rgba(255,255,255,.035)!important;border-color:rgba(255,255,255,.10)!important}.dateBtn.selected{background:linear-gradient(145deg,rgba(0,217,95,.20),rgba(0,156,59,.07))!important;border-color:rgba(0,217,95,.65)!important;box-shadow:0 8px 22px rgba(0,217,95,.08)}.times{gap:8px!important}.time{border-radius:14px!important;background:rgba(255,255,255,.04)!important;border-color:rgba(29,115,255,.24)!important}.time.selected{background:linear-gradient(135deg,#12df65,#009c3b)!important;border-color:var(--br-green)!important;box-shadow:0 8px 24px rgba(0,217,95,.2)!important}.field input{border-radius:16px!important;background:rgba(255,255,255,.045)!important;border-color:rgba(255,255,255,.12)!important}.warning{border-color:rgba(255,224,0,.28)!important;background:rgba(255,224,0,.07)!important;color:#e8df9b!important}.summary{border-radius:23px!important;background:rgba(3,12,8,.94)!important;border-color:rgba(0,217,95,.25)!important;box-shadow:0 20px 55px rgba(0,0,0,.55),0 0 25px rgba(0,217,95,.07)!important}.summaryPrice{font-size:18px!important}.pill{border-color:rgba(29,115,255,.25)!important;background:rgba(255,255,255,.045)!important}.btn{border-radius:16px!important}.primary{background:linear-gradient(135deg,#12df65,#009c3b)!important;border-color:rgba(0,217,95,.7)!important;box-shadow:0 10px 28px rgba(0,217,95,.16)}.secondary{background:rgba(255,255,255,.05)!important}.success{padding:24px 14px 22px!important}.successIcon{width:128px!important;height:128px!important;border-radius:50%!important;border:2px solid var(--br-yellow)!important;background:radial-gradient(circle,rgba(0,217,95,.28),rgba(2,9,6,.96) 68%)!important;box-shadow:0 0 0 6px rgba(0,217,95,.08),0 0 42px rgba(0,217,95,.23)!important}.successIcon img{border-radius:50%!important}.ticket{border-radius:21px!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(0,217,95,.045))!important;border-color:rgba(0,217,95,.22)!important}.ticketRow{padding:12px 0!important}.address{border-top-color:rgba(255,255,255,.10)!important}.note{border-bottom-color:rgba(255,255,255,.09)!important}.hidden{display:none!important}\n/* booking hero */.bookingHero{position:relative;min-height:150px;border-radius:24px;overflow:hidden;margin-top:6px;background-size:cover;background-position:center;border:1px solid rgba(0,217,95,.35);box-shadow:0 18px 45px rgba(0,0,0,.38)}.bookingHero:before{content:\"\";position:absolute;inset:0;background:linear-gradient(90deg,rgba(2,7,5,.93) 0%,rgba(2,7,5,.65) 48%,rgba(2,7,5,.18) 100%),linear-gradient(0deg,rgba(0,0,0,.35),transparent)}.bookingHeroContent{position:relative;z-index:1;padding:22px 18px}.bookingHeroContent .kicker{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#a8ffbf;font-weight:850}.bookingHeroContent h2{font-size:28px;line-height:1.02;margin:7px 0 5px;letter-spacing:-1.2px}.bookingHeroContent h2 em{font-style:normal;color:#22e86f}.bookingHeroContent p{margin:0;color:#c2ccc7;font-size:12px}.bookingHeroContent .flag{display:none}\n@media(max-width:390px){.brandLogo{max-width:245px!important;max-height:53px!important}.wrap{padding-left:10px!important;padding-right:10px!important}.svcPhoto{width:66px!important;height:66px!important}.hero h1{font-size:31px!important}.bookingHero{min-height:142px}.bookingHeroContent h2{font-size:25px!important}.dateBtn{min-height:66px!important;padding:9px 8px!important}.time{min-width:66px!important}}\n\n\n/* V3.1 ZASON VISUAL — booking presentation only */\nbody{background:#010403!important;background-image:radial-gradient(850px 560px at -10% -5%,rgba(0,230,118,.25),transparent 58%),radial-gradient(700px 520px at 115% 18%,rgba(22,140,255,.22),transparent 58%),radial-gradient(620px 460px at 55% 105%,rgba(255,224,0,.12),transparent 62%),linear-gradient(135deg,rgba(0,230,118,.025),transparent 40%,rgba(0,39,118,.04) 72%,transparent)!important}\nbody:after{content:\"\";position:fixed;left:-15%;right:-15%;bottom:4%;height:180px;transform:rotate(-7deg);background:linear-gradient(90deg,transparent,rgba(0,230,118,.08) 18%,rgba(255,224,0,.13) 47%,rgba(22,140,255,.08) 74%,transparent);filter:blur(15px);pointer-events:none;z-index:-1}\n.wrap{padding-top:calc(7px + env(safe-area-inset-top))!important}\n.top{position:relative!important;padding:8px 4px 14px!important}\n.top:before{content:\"\";position:absolute;left:-14vw;right:-14vw;top:0;height:92px;background:linear-gradient(120deg,rgba(0,230,118,.08),transparent 38%,rgba(0,39,118,.12) 72%,transparent);clip-path:polygon(0 20%,18% 0,42% 27%,65% 5%,100% 25%,100% 74%,72% 58%,45% 84%,20% 61%,0 84%);pointer-events:none}\n.top:after{content:\"\"}\n.brand{position:relative;z-index:1!important}.brandLogo{max-width:310px!important;max-height:64px!important;filter:drop-shadow(0 6px 20px rgba(0,0,0,.65))!important}.sub{position:relative;z-index:1;font-weight:700!important;color:#c7d2cc!important}\n.bell{position:relative;z-index:2;background:linear-gradient(145deg,rgba(0,230,118,.16),rgba(0,39,118,.16))!important;border:1px solid rgba(0,230,118,.55)!important;box-shadow:0 0 0 4px rgba(0,230,118,.05),0 10px 28px rgba(0,0,0,.4)!important}\n.wrap:before{content:\"\";display:block;height:3px;margin:0 -4px 10px;background:linear-gradient(90deg,#00b94f,#00e676 35%,#ffe000 57%,#168cff 82%,transparent);box-shadow:0 0 18px rgba(0,230,118,.32)}\n.bookingHero{min-height:205px!important;border-radius:28px!important;border:1px solid rgba(0,230,118,.45)!important;box-shadow:0 22px 60px rgba(0,0,0,.50),0 0 30px rgba(0,230,118,.08)!important;background-position:center!important}\n.bookingHero:before{background:linear-gradient(90deg,rgba(1,7,4,.94) 0%,rgba(1,7,4,.62) 44%,rgba(1,7,4,.12) 100%),linear-gradient(0deg,rgba(0,0,0,.38),transparent)!important}\n.bookingHero:after{content:\"\";position:absolute;right:-12%;bottom:-32%;width:68%;height:70%;background:linear-gradient(115deg,transparent 10%,rgba(0,230,118,.13) 28%,rgba(255,224,0,.13) 47%,rgba(22,140,255,.12) 65%,transparent 80%);transform:rotate(-9deg);filter:blur(4px)}\n.bookingHeroContent{padding:28px 20px!important}.bookingHeroContent .kicker{color:#86ffad!important;letter-spacing:.15em!important}.bookingHeroContent h2{font-size:36px!important;font-weight:950!important;letter-spacing:-1.8px!important;text-shadow:0 8px 30px rgba(0,0,0,.55)}.bookingHeroContent h2 em{color:#25f278!important;text-shadow:0 0 24px rgba(0,230,118,.18)}.bookingHeroContent p{max-width:240px!important;color:#d0dbd5!important;font-size:13px!important}.bookingHeroContent .flag{display:none}\n.progress{margin:13px 3px 4px!important}.progress i{height:5px!important;border-radius:999px!important}.progress i.on{background:linear-gradient(90deg,#00e676,#ffe000)!important;box-shadow:0 0 15px rgba(0,230,118,.35)!important}\n.section{margin-top:24px!important}.sectionHead{margin:0 3px 10px!important}.sectionHead h2{font-size:21px!important;font-weight:950!important;letter-spacing:-.5px!important}.sectionHead small{color:#83f2a4!important;font-weight:750!important}\n.card{border-radius:26px!important;background:linear-gradient(145deg,rgba(7,23,16,.93),rgba(2,10,8,.90) 58%,rgba(0,39,118,.08))!important;border-color:rgba(255,255,255,.10)!important;box-shadow:0 22px 60px rgba(0,0,0,.42),inset 0 1px rgba(255,255,255,.05)!important}\n.service{position:relative!important;min-height:92px!important;margin:8px!important;border-radius:20px!important;background:linear-gradient(145deg,rgba(255,255,255,.045),rgba(0,39,118,.045))!important;border:1px solid rgba(255,255,255,.09)!important;overflow:hidden!important;box-shadow:0 10px 28px rgba(0,0,0,.20)!important}\n.service:after{content:\"\";position:absolute;right:-24px;top:-28px;width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,rgba(0,230,118,.10),transparent 68%);pointer-events:none}\n.service.selected{background:linear-gradient(105deg,rgba(0,230,118,.20),rgba(0,156,59,.08) 62%,rgba(255,224,0,.06))!important;border:1px solid rgba(0,230,118,.82)!important;box-shadow:0 0 0 1px rgba(0,230,118,.12),0 12px 32px rgba(0,230,118,.10),inset 0 1px rgba(255,255,255,.07)!important}\n.svcPhoto{width:82px!important;height:82px!important;border-radius:18px!important;border:2px solid rgba(255,224,0,.55)!important;box-shadow:0 8px 20px rgba(0,0,0,.35)!important}.svcText b{font-size:16px!important;font-weight:900!important}.svcText small{color:#b8c5bd!important}.svcDesc{color:#7e9086!important;font-size:11px!important}.price{font-size:15px!important;font-weight:950!important;color:#fff!important}.check{width:25px!important;height:25px!important;border-radius:50%!important;border:1px solid rgba(255,255,255,.20)!important}.selected .check{background:#00e676!important;border-color:#00e676!important;color:#002b13!important;box-shadow:0 0 18px rgba(0,230,118,.35)!important}\n.dates{gap:9px!important}.dateBtn{min-height:78px!important;border-radius:19px!important;background:linear-gradient(145deg,rgba(255,255,255,.045),rgba(22,140,255,.035))!important;border:1px solid rgba(255,255,255,.10)!important;box-shadow:0 9px 22px rgba(0,0,0,.20)!important}.dateBtn b{font-weight:950!important;font-size:14px!important}.dateBtn small{color:#aab8b0!important}.dateBtn.selected{background:linear-gradient(145deg,rgba(0,230,118,.22),rgba(0,156,59,.08),rgba(255,224,0,.05))!important;border-color:rgba(0,230,118,.76)!important;box-shadow:0 0 0 1px rgba(0,230,118,.10),0 12px 28px rgba(0,230,118,.10)!important}\n.timeGroup{padding:3px 2px 7px!important}.groupTitle{font-weight:850!important;color:#8cefa9!important}.times{gap:9px!important}.time{min-height:48px!important;border-radius:15px!important;background:rgba(255,255,255,.045)!important;border:1px solid rgba(22,140,255,.28)!important;font-weight:850!important}.time:hover{border-color:rgba(0,230,118,.5)!important}.time.selected{background:linear-gradient(135deg,#18ed73,#009c3b 72%,#007d35)!important;border-color:#00e676!important;box-shadow:0 10px 26px rgba(0,230,118,.20)!important;color:#fff!important}\n.field{margin-bottom:14px!important}.field label{font-weight:850!important;color:#e7eee9!important}.field input,.field select,.field textarea{border-radius:17px!important;background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.12)!important;min-height:50px!important;box-shadow:inset 0 1px rgba(255,255,255,.04)!important}.field input:focus,.field select:focus,.field textarea:focus{border-color:rgba(0,230,118,.65)!important;box-shadow:0 0 0 3px rgba(0,230,118,.08)!important}.warning{border-radius:17px!important;border-color:rgba(255,224,0,.30)!important;background:linear-gradient(145deg,rgba(255,224,0,.08),rgba(255,224,0,.03))!important}\n.summary{position:relative!important;border-radius:27px!important;background:linear-gradient(145deg,rgba(7,24,17,.96),rgba(2,10,8,.94) 58%,rgba(0,39,118,.10))!important;border:1px solid rgba(0,230,118,.42)!important;box-shadow:0 24px 70px rgba(0,0,0,.52),0 0 32px rgba(0,230,118,.07)!important;overflow:hidden!important}.summary:before{content:\"\";position:absolute;left:-10%;right:-10%;top:-45px;height:100px;background:linear-gradient(100deg,transparent,rgba(0,230,118,.08),rgba(255,224,0,.08),transparent);transform:rotate(-4deg);pointer-events:none}.summaryTop,.summaryMeta,.summary .btn,.summaryHint{position:relative;z-index:1}.summaryPrice{font-size:21px!important;font-weight:950!important;color:#fff!important}.pill{border-radius:999px!important;padding:8px 10px!important;border-color:rgba(22,140,255,.30)!important;background:rgba(255,255,255,.045)!important}\n.btn{min-height:50px!important;border-radius:17px!important;font-weight:900!important}.primary{background:linear-gradient(135deg,#18ed73,#009c3b 68%,#007d35)!important;border:1px solid rgba(0,230,118,.75)!important;box-shadow:0 13px 32px rgba(0,230,118,.18)!important}.secondary{background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(22,140,255,.06))!important;border:1px solid rgba(22,140,255,.28)!important}\n.success{position:relative!important;background:linear-gradient(145deg,rgba(7,25,17,.97),rgba(2,9,7,.96) 62%,rgba(0,39,118,.12))!important;border-color:rgba(0,230,118,.45)!important;box-shadow:0 24px 75px rgba(0,0,0,.58),0 0 38px rgba(0,230,118,.08)!important}.success:before{content:\"\";position:absolute;inset:auto -20% -55px;height:180px;background:linear-gradient(105deg,transparent,rgba(0,230,118,.10),rgba(255,224,0,.10),rgba(22,140,255,.08),transparent);transform:rotate(-5deg);pointer-events:none}.successIcon{width:150px!important;height:150px!important;border:2px solid #ffe000!important;background:radial-gradient(circle,rgba(0,230,118,.30),rgba(2,9,6,.96) 66%)!important;box-shadow:0 0 0 7px rgba(0,230,118,.07),0 0 55px rgba(0,230,118,.24)!important}.successIcon img{width:100%!important;height:100%!important;object-fit:cover!important;border-radius:50%!important}.ticket{border-radius:23px!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(0,230,118,.045))!important;border-color:rgba(0,230,118,.28)!important;box-shadow:inset 0 1px rgba(255,255,255,.04)!important}.ticketRow{padding:13px 0!important}.ticketRow span{color:#91a39a!important}.ticketRow b{font-weight:900!important}.address{border-top-color:rgba(255,255,255,.10)!important;color:#d2ddd6!important}.miniActions{margin-top:14px!important}\n@media(max-width:390px){.bookingHero{min-height:190px!important}.bookingHeroContent h2{font-size:31px!important}.svcPhoto{width:72px!important;height:72px!important}.service{min-height:84px!important;margin:6px!important}.dateBtn{min-height:70px!important}.time{min-height:46px!important}}\n\n\n/* V3.2 — VISUAL SAZÓN / no modifica la lógica */\n:root{--br-green:#00e676;--br-green-deep:#009c3b;--br-yellow:#ffdf00;--br-blue:#168cff;--br-cyan:#19c7ff}\nbody{background:\n radial-gradient(720px 430px at -8% -4%,rgba(0,230,118,.25),transparent 62%),\n radial-gradient(620px 470px at 108% 8%,rgba(22,140,255,.20),transparent 64%),\n radial-gradient(540px 420px at 52% 102%,rgba(255,223,0,.10),transparent 66%),\n linear-gradient(180deg,#020504 0%,#06110c 48%,#020604 100%)!important}\nbody:before{content:\"\";position:fixed;inset:-20%;z-index:-2;pointer-events:none;background:\n linear-gradient(122deg,transparent 22%,rgba(0,230,118,.075) 34%,transparent 42%),\n linear-gradient(122deg,transparent 48%,rgba(255,223,0,.065) 57%,transparent 66%),\n linear-gradient(122deg,transparent 70%,rgba(22,140,255,.07) 79%,transparent 88%);transform:rotate(-6deg);filter:blur(18px)}\nbody:after{content:\"\";position:fixed;left:-15%;right:-15%;bottom:2%;height:150px;z-index:-1;pointer-events:none;background:linear-gradient(105deg,transparent 0%,rgba(0,230,118,.10) 18%,rgba(0,230,118,.18) 28%,rgba(255,223,0,.15) 48%,rgba(22,140,255,.10) 70%,transparent 92%);clip-path:polygon(0 62%,13% 39%,28% 52%,41% 20%,57% 43%,73% 15%,88% 46%,100% 30%,100% 74%,86% 64%,70% 87%,53% 61%,39% 93%,22% 70%,8% 86%,0 76%);filter:blur(8px)}\n.wrap{position:relative;isolation:isolate}.wrap:after{content:\"\";position:absolute;left:2%;right:2%;top:62px;height:1px;background:linear-gradient(90deg,transparent,#00e67655,#ffdf0066,#168cff55,transparent);box-shadow:0 0 16px #00e67622;pointer-events:none}\n.top{border-bottom:0!important;padding-bottom:16px!important}.top:after{content:\"\"!important;height:4px!important;bottom:-2px!important;background:linear-gradient(90deg,#00b94f 0%,#00e676 28%,#ffdf00 52%,#168cff 78%,transparent 100%)!important;box-shadow:0 0 20px rgba(0,230,118,.45)!important}\n.brandLogo{max-width:300px!important;max-height:64px!important;object-fit:contain!important;filter:drop-shadow(0 8px 20px rgba(0,0,0,.72))!important}\n.bell{background:radial-gradient(circle at 35% 30%,rgba(0,230,118,.20),rgba(22,140,255,.06) 65%,rgba(255,255,255,.035))!important;border:2px solid #00e676aa!important;box-shadow:0 0 0 4px #00e67612,0 0 24px #00e6761c,0 10px 28px #0008!important}\n.bookingHero{min-height:215px!important;border:1px solid #00e67666!important;background-position:center!important;box-shadow:0 24px 70px #000b,0 0 0 1px #ffdf0010,0 0 36px #00e67610!important}\n.bookingHero:before{background:\n linear-gradient(90deg,#010503 0%,rgba(1,5,3,.97) 18%,rgba(1,5,3,.84) 42%,rgba(1,5,3,.42) 68%,rgba(1,5,3,.10) 100%),\n linear-gradient(0deg,rgba(0,0,0,.60),transparent 48%,rgba(0,0,0,.20))!important}\n.bookingHero:after{content:\"\"!important;position:absolute!important;right:-8%!important;bottom:-35%!important;width:72%!important;height:85%!important;background:linear-gradient(118deg,transparent 12%,rgba(0,230,118,.18) 31%,rgba(255,223,0,.18) 49%,rgba(22,140,255,.16) 67%,transparent 82%)!important;transform:rotate(-10deg)!important;filter:blur(3px)!important;pointer-events:none!important}\n.bookingHeroContent{padding:26px 20px!important;max-width:72%!important;text-shadow:0 3px 18px #000!important}.bookingHeroContent h2{font-size:31px!important;line-height:.98!important;margin:8px 0 9px!important;text-shadow:0 4px 22px #000!important}.bookingHeroContent h2 em{color:#20f477!important;text-shadow:0 0 20px #00e67655!important}.bookingHeroContent p{color:#e2ebe6!important;font-size:13px!important;max-width:310px!important}.bookingHeroContent .kicker{color:#d7ffe4!important}\n.section{position:relative}.sectionHead{margin-left:4px!important;margin-right:4px!important}.sectionHead h2{font-size:20px!important}.sectionHead h2:first-letter{color:#00e676}\n.card{background:linear-gradient(145deg,rgba(7,22,15,.94),rgba(3,10,8,.88))!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 18px 55px #0009,inset 0 1px rgba(255,255,255,.055),0 0 0 1px rgba(0,230,118,.025)!important}\n.service{min-height:91px!important;border-color:#ffffff12!important;background:linear-gradient(105deg,rgba(255,255,255,.045),rgba(0,230,118,.025))!important}.service:hover{border-color:#00e67666!important}.service.selected{background:linear-gradient(105deg,rgba(0,230,118,.20),rgba(0,156,59,.07) 62%,rgba(255,223,0,.05))!important;border-color:#00e676!important;box-shadow:inset 4px 0 #ffdf00,0 10px 28px #00e67614!important}.svcPhoto{width:82px!important;height:82px!important;border:2px solid #ffdf0066!important;box-shadow:0 0 0 2px #00e67612,0 8px 22px #0008!important}.service.selected .svcPhoto{border-color:#ffdf00aa!important}.svcText b{font-size:16px!important}.svcText small{color:#d4ded9!important}.svcDesc{color:#8fa39a!important}.price{font-size:15px!important;color:#f7fff9!important}\n.dates{grid-template-columns:repeat(3,1fr)!important}.dateBtn{min-height:76px!important;background:linear-gradient(145deg,rgba(255,255,255,.045),rgba(20,86,217,.035))!important;border-color:#ffffff14!important}.dateBtn.selected{background:linear-gradient(145deg,rgba(0,230,118,.22),rgba(20,86,217,.09))!important;border-color:#00e676!important;box-shadow:inset 0 3px #ffdf00,0 10px 25px #00e67616!important}.dateBtn.selected b{color:#fff}.dateBtn small{color:#aebdb5!important}\n.timeGroup{padding:2px 0}.groupTitle{color:#9eaea6!important}.times{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:9px!important}.time{min-width:0!important;max-width:none!important;flex:auto!important;padding:12px 6px!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(20,86,217,.045))!important;border-color:rgba(22,140,255,.25)!important;box-shadow:inset 0 1px rgba(255,255,255,.04)!important}.time:hover{border-color:#00e67688!important;transform:translateY(-1px)}.time.selected{background:linear-gradient(145deg,#12df65,#009c3b)!important;border-color:#8dffb2!important;box-shadow:0 8px 26px #00e67635!important}\n.field input{background:linear-gradient(145deg,rgba(255,255,255,.06),rgba(20,86,217,.035))!important;border-color:#ffffff16!important}.field input:focus{border-color:#00e676aa!important;box-shadow:0 0 0 3px #00e67614,0 0 22px #00e67612!important}.warning{box-shadow:inset 3px 0 #ffdf00!important}\n.summary{background:linear-gradient(145deg,rgba(3,17,10,.97),rgba(2,8,6,.96))!important;border:1px solid #00e67666!important;box-shadow:0 24px 60px #000b,0 0 28px #00e67610!important}.summary:before{content:\"\";display:block;height:3px;margin:-14px -14px 13px;background:linear-gradient(90deg,#00e676,#ffdf00,#168cff);box-shadow:0 0 16px #00e67630}.primary{background:linear-gradient(100deg,#00e676,#00b94f 55%,#009c3b)!important;border-color:#7dffad!important;box-shadow:0 12px 32px #00e6762c, inset 0 1px #ffffff55!important}.secondary{border-color:#168cff55!important;background:rgba(20,86,217,.08)!important}\n.successIcon{width:132px!important;height:132px!important;border:3px solid #ffdf00!important;background:radial-gradient(circle at 50% 45%,rgba(0,230,118,.30),rgba(1,8,5,.97) 67%)!important;box-shadow:0 0 0 7px #00e67610,0 0 50px #00e67630!important}.successIcon img{width:100%!important;height:100%!important;object-fit:cover!important;border-radius:50%!important}.success h1{font-size:34px!important}.ticket{background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(0,230,118,.055))!important;border-color:#00e67640!important}.ticketRow{border-bottom-color:#ffffff12!important}.address{color:#b6c5be!important}\n@media(max-width:520px){.bookingHero{min-height:210px!important}.bookingHeroContent{max-width:86%!important;padding:24px 18px!important}.bookingHeroContent h2{font-size:29px!important}.svcPhoto{width:72px!important;height:72px!important}.service{padding:10px!important;gap:10px!important}.price{font-size:14px!important}.times{grid-template-columns:repeat(3,minmax(0,1fr))!important}.time{padding:12px 5px!important}.brandLogo{max-width:265px!important;max-height:58px!important}}\n@media(max-width:370px){.times{grid-template-columns:repeat(3,minmax(0,1fr))!important}.bookingHeroContent h2{font-size:26px!important}.bookingHeroContent{max-width:92%!important}}\n\n/* BARBERFLOWBR V3.3 — RESERVAR FINAL VISUAL LAYER */\n:root{--br-green:#00e676;--br-green2:#009c3b;--br-yellow:#ffe000;--br-blue:#168cff;--br-cyan:#00d9ff}\nhtml,body{background:#020604!important}body{font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif!important;background:radial-gradient(560px 430px at -8% 0%,rgba(0,230,118,.20),transparent 66%),radial-gradient(520px 430px at 108% 20%,rgba(22,140,255,.18),transparent 68%),radial-gradient(430px 390px at 50% 100%,rgba(255,224,0,.10),transparent 72%),linear-gradient(150deg,#010302,#06130c 40%,#020806 72%,#030507)!important;position:relative}\nbody:after{content:\"\";position:fixed;inset:-12%;z-index:-1;pointer-events:none;background:linear-gradient(122deg,transparent 18%,rgba(0,230,118,.06) 29%,transparent 40%),linear-gradient(138deg,transparent 43%,rgba(255,224,0,.045) 52%,transparent 61%),linear-gradient(112deg,transparent 66%,rgba(22,140,255,.055) 76%,transparent 86%);transform:rotate(-7deg) scale(1.12);filter:blur(8px)}\n.wrap{padding-top:calc(10px + env(safe-area-inset-top))!important;padding-bottom:calc(34px + env(safe-area-inset-bottom))!important}.top{padding:8px 0 14px!important;border-bottom:0!important;position:relative!important}.top:after{content:\"\";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,#00e676,#ffe000 43%,#168cff 74%,transparent);box-shadow:0 0 22px rgba(0,230,118,.32)}.brand{min-height:58px!important}.brandLogo{max-width:290px!important;max-height:60px!important;filter:drop-shadow(0 7px 20px rgba(0,230,118,.13)) drop-shadow(0 3px 8px rgba(0,0,0,.75))!important}.sub{color:#b0c0b7!important;font-size:12px!important;letter-spacing:.03em!important}.bell{width:44px!important;height:44px!important;border-radius:50%!important;background:radial-gradient(circle at 35% 25%,rgba(0,230,118,.18),rgba(3,20,13,.95) 63%)!important;border:1.5px solid rgba(255,224,0,.75)!important;box-shadow:0 0 0 3px rgba(0,230,118,.07),0 8px 25px rgba(0,0,0,.55)!important;display:grid!important;place-items:center!important}.bellSvg{width:20px;height:20px;fill:none;stroke:#f4fff8;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}\n.bookingHero{min-height:230px!important;margin-top:12px!important;border-radius:28px!important;border:1px solid rgba(0,230,118,.40)!important;box-shadow:0 25px 65px rgba(0,0,0,.60),0 0 36px rgba(0,230,118,.08)!important;background-position:center!important;position:relative!important;overflow:hidden!important}.bookingHero:before{content:\"\";position:absolute!important;inset:0!important;background:linear-gradient(90deg,rgba(1,6,4,.97) 0%,rgba(1,8,5,.84) 34%,rgba(1,8,5,.54) 59%,rgba(1,8,5,.26) 100%),linear-gradient(0deg,rgba(0,0,0,.48),transparent 48%)!important}.bookingHero:after{content:\"\"!important;position:absolute!important;right:-10%!important;bottom:-32%!important;width:75%!important;height:80%!important;background:linear-gradient(115deg,transparent 12%,rgba(0,230,118,.16) 30%,rgba(255,224,0,.15) 48%,rgba(22,140,255,.14) 66%,transparent 82%)!important;transform:rotate(-10deg)!important;filter:blur(3px)!important}.bookingHeroContent{position:relative!important;z-index:2!important;padding:30px 22px!important;max-width:330px!important}.bookingHeroContent .kicker{display:inline-block!important;padding:6px 9px!important;border-radius:999px!important;background:rgba(0,230,118,.10)!important;border:1px solid rgba(0,230,118,.28)!important;color:#91ffb4!important;font-size:10px!important;letter-spacing:.12em!important}.bookingHeroContent h2{font-size:38px!important;line-height:.98!important;letter-spacing:-2px!important;font-weight:950!important;text-shadow:0 8px 32px rgba(0,0,0,.75)!important;margin:13px 0 8px!important}.bookingHeroContent h2 em{color:#35f77e!important;text-shadow:0 0 24px rgba(0,230,118,.24)!important}.bookingHeroContent p{font-size:13px!important;line-height:1.45!important;color:#d9e5df!important;text-shadow:0 3px 12px rgba(0,0,0,.7)!important}.progress{margin:12px 3px 5px!important;gap:7px!important}.progress i{height:5px!important;background:rgba(255,255,255,.09)!important;border-radius:999px!important}.progress i.on{background:linear-gradient(90deg,#00e676,#ffe000)!important;box-shadow:0 0 16px rgba(0,230,118,.34)!important}\n.section{margin-top:22px!important}.sectionHead{margin:0 3px 10px!important}.sectionHead h2{font-size:19px!important;font-weight:950!important;letter-spacing:-.6px!important}.sectionHead small{font-size:11px!important;color:#9fb0a7!important}.card{background:linear-gradient(145deg,rgba(6,23,15,.92),rgba(3,10,8,.88) 58%,rgba(4,12,18,.88))!important;border:1px solid rgba(0,230,118,.16)!important;border-radius:23px!important;box-shadow:0 18px 50px rgba(0,0,0,.48),inset 0 1px rgba(255,255,255,.04)!important;overflow:hidden!important}\n.service{margin:7px 0!important;padding:11px!important;border-radius:19px!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(22,140,255,.025))!important;border:1px solid rgba(255,255,255,.07)!important;box-shadow:inset 0 1px rgba(255,255,255,.035)!important}.service.selected{background:linear-gradient(145deg,rgba(0,230,118,.18),rgba(0,80,42,.15))!important;border-color:rgba(0,230,118,.70)!important;box-shadow:inset 0 0 0 1px rgba(0,230,118,.18),0 0 24px rgba(0,230,118,.08)!important}.svcPhoto{width:92px!important;height:92px!important;border-radius:17px!important;border:1px solid rgba(255,224,0,.32)!important;box-shadow:0 8px 24px rgba(0,0,0,.38)!important}.svcText b{font-size:16px!important;font-weight:900!important}.svcText small{color:#a9b9b1!important}.svcDesc{color:#8fa39a!important}.price{font-size:14px!important;font-weight:950!important;color:#f7fff9!important}.check{width:23px!important;height:23px!important}.selected .check{background:#00e676!important;border-color:#00e676!important;box-shadow:0 0 14px rgba(0,230,118,.30)!important}\n.dates{grid-template-columns:repeat(3,1fr)!important;gap:8px!important}.dateBtn{min-height:78px!important;border-radius:18px!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(22,140,255,.025))!important;border:1px solid rgba(255,255,255,.09)!important;padding:12px!important}.dateBtn.selected{background:linear-gradient(145deg,rgba(0,230,118,.20),rgba(0,70,38,.13))!important;border-color:rgba(0,230,118,.70)!important;box-shadow:0 0 22px rgba(0,230,118,.07)!important}.dateBtn b{font-size:15px!important;font-weight:900!important}.dateBtn small{color:#9fb0a7!important}.timeGroup+.timeGroup{margin-top:19px!important}.groupTitle{color:#aebfb6!important}.times{gap:8px!important}.time{min-width:70px!important;max-width:none!important;flex:1 0 calc(25% - 8px)!important;padding:12px 8px!important;border-radius:15px!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(22,140,255,.03))!important;border:1px solid rgba(22,140,255,.22)!important;color:#eff8f3!important;box-shadow:inset 0 1px rgba(255,255,255,.03)!important}.time.selected{background:linear-gradient(135deg,#00e676,#00b94f)!important;border-color:#9affbd!important;color:#021008!important;box-shadow:0 9px 24px rgba(0,230,118,.24)!important}.timeStatus{padding:4px 2px!important}.locked{opacity:.58!important}\n.field input{background:linear-gradient(145deg,rgba(255,255,255,.06),rgba(22,140,255,.035))!important;border-color:rgba(22,140,255,.20)!important;border-radius:16px!important}.field input:focus{border-color:rgba(0,230,118,.62)!important;box-shadow:0 0 0 3px rgba(0,230,118,.10)!important}.warning{background:linear-gradient(145deg,rgba(255,224,0,.09),rgba(255,224,0,.025))!important;border-color:rgba(255,224,0,.28)!important;color:#ded9a2!important}.summary{background:linear-gradient(145deg,rgba(5,20,13,.97),rgba(2,9,7,.96))!important;border-color:rgba(0,230,118,.30)!important;box-shadow:0 22px 60px rgba(0,0,0,.72),0 0 25px rgba(0,230,118,.07)!important}.summaryPrice{color:#ffe76b!important}.btn{border-radius:17px!important}.primary{background:linear-gradient(100deg,#00e676,#00b94f 56%,#009c3b)!important;border-color:#9affbd!important;color:#021008!important;box-shadow:0 12px 30px rgba(0,230,118,.25)!important}.secondary{background:linear-gradient(145deg,rgba(255,255,255,.06),rgba(22,140,255,.04))!important;border-color:rgba(22,140,255,.28)!important}.successIcon{width:130px!important;height:130px!important;margin:8px auto 16px!important;border-radius:50%!important;background:radial-gradient(circle,rgba(0,230,118,.14),rgba(2,10,7,.72) 70%)!important;border:2px solid rgba(255,224,0,.75)!important;box-shadow:0 0 0 6px rgba(0,230,118,.08),0 0 50px rgba(0,230,118,.12)!important;overflow:hidden!important}.successIcon img{width:100%!important;height:100%!important;object-fit:cover!important}.ticket{background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(22,140,255,.03))!important;border-color:rgba(0,230,118,.22)!important;border-radius:20px!important}.ticketRow{padding:11px 0!important}.empty{background:linear-gradient(145deg,rgba(5,20,13,.78),rgba(3,9,7,.74))!important;border:1px dashed rgba(0,230,118,.22)!important;border-radius:18px!important}.miniActions{margin-top:13px!important}\n@media(max-width:390px){.brandLogo{max-width:235px!important;max-height:52px!important}.bookingHero{min-height:220px!important}.bookingHeroContent{padding:26px 18px!important}.bookingHeroContent h2{font-size:33px!important}.svcPhoto{width:82px!important;height:82px!important}.time{flex-basis:calc(33.333% - 8px)!important}.dates{gap:6px!important}.dateBtn{padding:10px 8px!important}}\n\n/* BARBERFLOWBR V4 — VISUAL SYSTEM (no architecture changes) */\n:root{--bf-bg:#020604;--bf-panel:#07130d;--bf-panel2:#0b1b13;--bf-green:#00e65b;--bf-green2:#00b84a;--bf-yellow:#ffdf00;--bf-blue:#1677ff;--bf-cyan:#18d7ff;--bf-white:#f8fbfa;--bf-muted:#a7b4ad;--bf-line:rgba(255,255,255,.12);--bf-shadow:0 20px 60px rgba(0,0,0,.55)}\nhtml,body{background:#020604!important;color:var(--bf-white)!important;font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif!important}\nbody{background:radial-gradient(900px 500px at -10% -5%,rgba(0,230,91,.17),transparent 58%),radial-gradient(750px 500px at 110% 5%,rgba(22,119,255,.15),transparent 58%),linear-gradient(160deg,#010302 0%,#04110a 52%,#010403 100%)!important;overflow-x:hidden}\nbody:before{content:\"\";position:fixed;inset:-20%;z-index:-1;pointer-events:none;background:linear-gradient(132deg,transparent 18%,rgba(0,230,91,.08) 29%,transparent 39%,rgba(255,223,0,.07) 51%,transparent 61%,rgba(22,119,255,.07) 74%,transparent 84%);filter:blur(12px);transform:rotate(-7deg)}\n.wrap{width:min(720px,100%)!important;padding:calc(10px + env(safe-area-inset-top)) 12px calc(44px + env(safe-area-inset-bottom))!important}\n.top{padding:8px 4px 15px!important;border-bottom:1px solid rgba(0,230,91,.28)!important;position:relative!important}\n.top:after{content:\"\";position:absolute;left:0;right:0;bottom:-2px;height:3px;background:linear-gradient(90deg,var(--bf-green),var(--bf-yellow) 45%,var(--bf-blue) 76%,transparent);box-shadow:0 0 18px rgba(0,230,91,.35)}\n.brand{min-height:66px!important}.brandLogo{max-width:305px!important;max-height:68px!important;object-fit:contain!important;filter:drop-shadow(0 7px 20px rgba(0,0,0,.6))!important}.sub{font-size:12px!important;color:#b7c3bd!important}\n.bell{width:45px!important;height:45px!important;border-radius:50%!important;border:1px solid rgba(0,230,91,.5)!important;background:rgba(3,12,8,.82)!important;box-shadow:0 0 0 4px rgba(0,230,91,.05),0 8px 22px rgba(0,0,0,.45)!important}\n.bookingHero{min-height:190px!important;margin:12px 0 20px!important;border-radius:25px!important;border:1px solid rgba(0,230,91,.6)!important;box-shadow:0 18px 55px rgba(0,0,0,.55),0 0 28px rgba(0,230,91,.09)!important;background-position:center 42%!important}\n.bookingHero:before{background:linear-gradient(90deg,rgba(1,6,4,.96) 0%,rgba(1,6,4,.82) 42%,rgba(1,6,4,.28) 100%),linear-gradient(0deg,rgba(0,0,0,.55),rgba(0,0,0,.05))!important}\n.bookingHeroContent{padding:30px 20px!important}.bookingHeroContent h2{font-size:31px!important;font-weight:950!important;text-transform:uppercase!important;letter-spacing:-1.6px!important;text-shadow:0 3px 18px #000!important;max-width:330px}.bookingHeroContent h2 em{color:var(--bf-green)!important;text-shadow:0 0 16px rgba(0,230,91,.25)}\n.bookingHeroContent p{color:#e5ebe7!important;font-size:13px!important}.section{margin-top:22px!important}.sectionHead{margin:0 2px 11px!important}.sectionHead h2{font-size:21px!important;font-weight:900!important}.sectionHead small{color:#91a19a!important}\n.card{background:linear-gradient(145deg,rgba(8,25,16,.94),rgba(2,10,7,.93))!important;border:1px solid rgba(0,230,91,.20)!important;border-radius:24px!important;box-shadow:var(--bf-shadow),inset 0 1px 0 rgba(255,255,255,.045)!important}\n.service{padding:12px!important;border-radius:19px!important;background:linear-gradient(135deg,rgba(255,255,255,.065),rgba(255,255,255,.018))!important;border:1px solid rgba(255,255,255,.10)!important}.service.selected{border-color:rgba(0,230,91,.9)!important;background:linear-gradient(105deg,rgba(0,230,91,.20),rgba(0,156,59,.06))!important;box-shadow:inset 0 0 0 1px rgba(255,223,0,.18),0 10px 30px rgba(0,230,91,.12)!important}.svcPhoto{width:82px!important;height:82px!important;border-radius:16px!important;border:1px solid rgba(255,223,0,.35)!important;box-shadow:0 7px 22px rgba(0,0,0,.35)!important}.svcText b{font-size:16px!important;font-weight:850!important}.svcText small{color:#aebbb4!important}.price{font-size:15px!important;font-weight:950!important}.selected .check{background:linear-gradient(145deg,var(--bf-green),var(--bf-green2))!important;box-shadow:0 0 18px rgba(0,230,91,.35)!important}\n.dates{gap:8px!important}.dateBtn{min-height:76px!important;border-radius:17px!important;background:rgba(255,255,255,.035)!important;border:1px solid rgba(255,255,255,.11)!important}.dateBtn.selected{background:linear-gradient(145deg,rgba(0,230,91,.20),rgba(0,156,59,.08))!important;border-color:rgba(0,230,91,.75)!important;box-shadow:0 10px 28px rgba(0,230,91,.10)!important}.dateBtn b{font-weight:900!important}.times{gap:9px!important}.time{flex:0 0 calc(25% - 7px)!important;max-width:none!important;min-width:0!important;padding:13px 7px!important;border-radius:15px!important;background:rgba(255,255,255,.04)!important;border:1px solid rgba(22,119,255,.38)!important}.time.selected{background:linear-gradient(135deg,#12e968,#009c3b)!important;border-color:#00e65b!important;box-shadow:0 0 20px rgba(0,230,91,.24)!important}.field input{background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.12)!important;border-radius:16px!important}.warning{background:rgba(255,223,0,.07)!important;border-color:rgba(255,223,0,.34)!important}.summary{background:linear-gradient(145deg,rgba(4,17,10,.97),rgba(1,7,4,.96))!important;border:1px solid rgba(0,230,91,.35)!important;border-radius:24px!important;box-shadow:0 22px 60px #000b,0 0 25px rgba(0,230,91,.07)!important}.summaryPrice{color:#fff!important;font-size:19px!important}.pill{border-color:rgba(22,119,255,.34)!important;background:rgba(255,255,255,.045)!important}.primary{background:linear-gradient(135deg,#13ea6a,#009c3b)!important;border-color:#00e65b!important;box-shadow:0 12px 30px rgba(0,230,91,.18)!important}.secondary{background:rgba(255,255,255,.055)!important}.success{padding:22px 14px 24px!important;background:linear-gradient(145deg,rgba(5,21,13,.96),rgba(1,8,5,.96))!important}.successIcon{width:142px!important;height:142px!important;border-radius:50%!important;background:radial-gradient(circle,rgba(0,230,91,.18),rgba(1,8,5,.98) 66%)!important;border:2px solid var(--bf-yellow)!important;box-shadow:0 0 0 6px rgba(0,230,91,.08),0 0 48px rgba(0,230,91,.22)!important}.successIcon img{width:100%!important;height:100%!important;object-fit:cover!important;border-radius:50%!important}.ticket{background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(0,230,91,.045))!important;border-color:rgba(0,230,91,.25)!important;border-radius:21px!important}.btn{border-radius:16px!important}.hidden{display:none!important}\n@media(max-width:430px){.brandLogo{max-width:265px!important;max-height:60px!important}.bookingHero{min-height:175px!important}.bookingHeroContent h2{font-size:28px!important}.svcPhoto{width:74px!important;height:74px!important}.time{flex-basis:calc(25% - 7px)!important}}\n\n/* FINAL VISUAL FIXES — Reservar */\n.wrap{max-width:820px!important}\n.top{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important}\n.top>div:first-child{min-width:0!important;flex:1!important}\n.brandLogo{max-width:300px!important;max-height:64px!important;width:auto!important;height:auto!important;object-fit:contain!important}\n.bookingHero{background-size:cover!important;background-repeat:no-repeat!important;background-position:center!important;min-height:205px!important}\n.bookingHero:before{background:linear-gradient(90deg,rgba(1,5,3,.88) 0%,rgba(1,5,3,.58) 38%,rgba(1,5,3,.18) 70%,rgba(1,5,3,.10) 100%),linear-gradient(0deg,rgba(0,0,0,.42),rgba(0,0,0,.06))!important}\n.bookingHeroContent{max-width:360px!important;padding:28px 20px!important}\n.bookingHeroContent h2{font-size:34px!important;line-height:1.02!important;text-shadow:0 4px 18px rgba(0,0,0,.95),0 0 22px rgba(0,0,0,.65)!important}\n.bookingHeroContent h2 em{color:var(--bf-yellow)!important}\n.service{min-height:104px!important;display:flex!important;align-items:center!important}\n.svcPhoto{display:block!important;visibility:visible!important;opacity:1!important;object-fit:cover!important;object-position:center!important;background:#08110c!important;flex:none!important}\n.svcText{min-width:0!important;flex:1!important}.svcText b,.svcText small,.svcDesc{display:block!important}\n.svcDesc{white-space:normal!important;overflow:hidden!important;display:-webkit-box!important;-webkit-line-clamp:2!important;-webkit-box-orient:vertical!important;line-clamp:2!important}\n.price{flex:none!important;white-space:nowrap!important}\n.dates{grid-template-columns:repeat(3,minmax(0,1fr))!important}\n.times{display:flex!important;flex-wrap:wrap!important}\n.time{flex:0 0 calc(25% - 7px)!important;min-width:0!important;max-width:none!important}\n.summary{margin-top:20px!important}\n.primary{font-weight:950!important}\n.successIcon img{display:block!important;object-fit:cover!important}\n@media(max-width:430px){.brandLogo{max-width:270px!important;max-height:58px!important}.bookingHero{min-height:210px!important}.bookingHeroContent{padding:30px 18px!important}.bookingHeroContent h2{font-size:30px!important}.service{min-height:98px!important}.svcPhoto{width:78px!important;height:78px!important}.time{flex:0 0 calc(33.333% - 7px)!important}}\n<style>\n.promoBanner{margin:0 0 12px;padding:14px 15px;border-radius:18px;background:linear-gradient(135deg,rgba(86,35,128,.42),rgba(255,205,56,.08));border:1px solid rgba(255,210,72,.48);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}\n.promoBanner b{display:block;color:#ffe35b;font-size:14px;letter-spacing:.02em;margin-bottom:5px}.promoBanner span{color:#eee5f5;font-size:13px;line-height:1.4;display:block}.service.promo{border-color:rgba(255,210,72,.42);background:linear-gradient(135deg,rgba(78,35,112,.28),rgba(0,156,59,.12));box-shadow:inset 0 0 0 1px rgba(255,210,72,.06)}\n.promoBadge{display:inline-flex;align-items:center;gap:5px;width:max-content;padding:5px 9px;border-radius:999px;background:linear-gradient(90deg,#ffd84d,#f1c43d);color:#211b08;font-weight:950;font-size:10px;letter-spacing:.03em;margin-bottom:5px}.oldPrice{text-decoration:line-through;color:#8f9792;font-size:12px;margin-right:6px;font-weight:700}.promoPrice{font-size:17px;font-weight:950;color:#fff}.promoTag{display:inline-block;margin-top:6px;padding:4px 8px;border-radius:999px;background:linear-gradient(90deg,#ffdf52,#b76dff);color:#24162d;font-weight:950;font-size:10px}.promoFoot{display:block;color:#ffe35b;font-size:10px;font-weight:800;margin-top:6px}.promo2x1{background:linear-gradient(90deg,#ffd84d,#f1c43d);color:#211b08}.priceBox{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;min-width:78px;white-space:nowrap}\n</style><style>\n.promo-admin{margin-top:18px}.promo-admin-card{padding:15px;border:1px solid rgba(255,210,72,.30);border-radius:18px;background:linear-gradient(145deg,rgba(77,38,110,.22),rgba(16,35,24,.75));margin-top:10px}.promo-admin-card .promo-admin-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.promo-admin-card b{display:block}.promo-admin-card small{color:var(--muted);display:block;margin-top:4px;line-height:1.35}.promo-admin-badge{display:inline-block;padding:4px 8px;border-radius:999px;background:#ffd84d;color:#241d08;font-weight:950;font-size:10px}.promo-admin-actions{display:flex;gap:7px;margin-top:12px}.promo-admin-actions button{flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:#ffffff08;color:#fff;font-weight:800}.promo-admin-actions .off{color:#ff9b92}.promo-service-list{display:grid;gap:8px;margin-top:7px}.promo-service-item{display:flex;align-items:center;gap:8px;padding:10px 11px;border:1px solid var(--line);border-radius:12px;background:#ffffff06}.promo-service-item input{width:18px;height:18px}.promo-type-help{font-size:11px;color:var(--muted);margin:5px 3px 0;line-height:1.4}\n</style></style><style>.pushBox{padding:14px 15px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.055);margin:12px 0}.pushBox>b{display:block;font-size:15px}.pushBox p b{color:var(--text,#fff)}.pushBox p{margin:5px 0 12px;color:var(--muted);font-size:13px;line-height:1.4}.pushBox button+button{margin-top:8px}.pushSlot:empty{display:none}</style></head><body><main class=\"wrap\"><header class=\"top\"><div><div class=\"brand\"><img class=\"brandLogo\" src=\"__GITHUB_LOGO_URL__\" alt=\"BarberFlowBR\" onerror=\"this.style.display='none';this.nextElementSibling.style.display='inline'\"><span style=\"display:none\">BARBERFLOWBR</span></div><div class=\"sub\">Reservá tu turno con Santi Toro</div></div><button class=\"bell\" onclick=\"showNotifications()\" aria-label=\"Avisos\"><svg class=\"bellSvg\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z\"></path><path d=\"M10 21h4\"></path></svg><i id=\"noteBadge\" class=\"badge hidden\">0</i></button></header><div id=\"app\"></div></main><script>\nconst $=id=>document.getElementById(id),fmt=n=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(n),esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#039;'}[c]));\nlet data,sel={service:null,date:null,time:null,name:'',wa:''},clientWA='',clientNotes=[],times=[],timesRequest=0;\ntry{clientWA=formatWA(localStorage.getItem('bfbr_whatsapp')||'')}catch(e){}\nasync function api(url,opt){let r=await fetch('/api'+url,opt);let j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'Error'),{data:j});return j}\nfunction formatWA(v){let d=String(v||'').replace(/\\D/g,'');if(d.startsWith('549')&&d.length===13)return d;if(d.startsWith('54')&&d.length===12)return '549'+d.slice(2);if(d.startsWith('9')&&d.length===11)return '54'+d;if(d.length===10)return '549'+d;return d}\nfunction displayWA(v){let d=formatWA(v);if(d.length===13)return '+54 9 '+d.slice(3,7)+' '+d.slice(7);return v||''}\nfunction durationText(n){return n>=60?`${Math.floor(n/60)} h${n%60?' '+n%60+' min':''}`:`${n} min`}\nfunction waMessage(type,a){let nombre=String(a.name||'').trim(),servicio=String(a.service_name||'').trim(),fecha=String(a.date||'').slice(0,10),hora=String(a.time||'').slice(0,5),direccion=String(D?.settings?.address||'').trim();if(type==='confirm')return `Hola ${nombre} 👋 Te escribimos de BarberFlowBR 💈\n\nTu turno para ${servicio} está confirmado para el ${fecha} a las ${hora}, nos encontramos en ${direccion} ✂️ ¡Te esperamos!`;if(type==='reminder')return `Hola ${nombre} 👋 Te escribimos de BarberFlowBR 💈\n\nTenés tu turno para ${servicio} el ${fecha} a las ${hora}, nos encontramos en ${direccion} ✂️ ¡Te esperamos!`;return `Hola ${nombre} 👋 Te escribimos de BarberFlowBR 💈\n\n¡Gracias por venir a tu turno de ${servicio}! 🙌 Esperamos que hayas quedado conforme con tu corte. ✂️ ¡Te esperamos nuevamente!`}\nfunction openWA(type,id){let a=D?.appointments?.find(x=>x.id===id);if(!a||!a.whatsapp){alert('Este cliente no tiene un WhatsApp válido.');return}let wa=formatWA(a.whatsapp);if(!wa||wa.length<10){alert('Este cliente no tiene un WhatsApp válido.');return}let text=waMessage(type,a);location.href=`https://wa.me/${wa}?text=${encodeURIComponent(text)}`}\nfunction whatsappActions(a){let out='<div class=\"wa-actions\"><div class=\"wa-label\">📲 WhatsApp</div>';if(a.status==='done')out+=`<button class=\"wa-btn\" onclick=\"openWA('thanks','${a.id}')\">🙌 Agradecer visita</button>`;else if(a.status==='pending')out+=`<button class=\"wa-btn\" onclick=\"openWA('confirm','${a.id}')\">✅ Confirmar turno</button><button class=\"wa-btn\" onclick=\"openWA('reminder','${a.id}')\">⏰ Recordar turno</button>`;return out+'</div>'}\nfunction iconFor(id){return id==='s1'?'✂️':id==='s2'?'🧔':id==='s4'?'✨':'◼️'}\nfunction dateParts(date){let d=new Date(date+'T12:00:00');return {day:d.toLocaleDateString('es-AR',{weekday:'short'}).replace('.',''),num:d.getDate(),month:d.toLocaleDateString('es-AR',{month:'short'}).replace('.','')}}\nfunction setProgress(){let n=sel.time?3:sel.date?2:sel.service?1:0;document.querySelectorAll('.progress i').forEach((x,i)=>x.classList.toggle('on',i<=n))}\nasync function start(){try{data=await api('/public');if(!sel.date)sel.date=data.today;renderBooking();if(clientWA)loadNotifications(clientWA);if(sel.service)await refreshTimes()}catch(e){$('app').innerHTML='<div class=\"card\" style=\"margin-top:22px\"><h2>No se pudo cargar BarberFlowBR</h2><p class=\"muted\">Probá nuevamente en unos segundos.</p></div>'}}\nfunction serviceImage(id){return '__GITHUB_ASSET_BASE__'+(id==='s1'?'corte-comun.jpg':id==='s2'?'corte-barba.jpg':id==='s4'?'mechas.jpg':id==='s5'?'global.jpg':String(id)+'.jpg');}\nfunction serviceDescription(id){return id==='s1'?'Corte clásico y prolijo.':id==='s2'?'Corte completo con barba.':id==='s3'?'Coloración profesional.':id==='s4'?'Mechas y trabajo de iluminación.':id==='s5'?'Servicio Global de alta duración.':'Servicio profesional.'}\nfunction promoForService(s){const p=data.promotion;if(!p||!Array.isArray(p.service_ids)||!p.service_ids.includes(s.id))return null;return p}\nfunction promoDisplayPrice(s,p){if(!p)return Number(s.price);if(p.type==='percent')return Math.round(Number(s.price)*(100-Number(p.discount_percent||0))/100);return Number(s.price)}\nfunction promoText(p){return p?.message||''}\nfunction renderServiceCard(s){const p=promoForService(s),price=promoDisplayPrice(s,p),promo=p?`<span class=\"promoBadge\">✨ PROMOCIÓN EXCLUSIVA</span>`:'';const priceHtml=p&&p.type==='percent'?`<span class=\"oldPrice\">${fmt(s.price)}</span><span class=\"promoPrice\">${fmt(price)}</span><span class=\"promoTag\">${Number(p.discount_percent)}% OFF</span>`:p&&p.type==='2x1'?`<span class=\"promoPrice\">${fmt(s.price)}</span><span class=\"promoTag promo2x1\">2×1</span>`:`<span class=\"price\">${fmt(s.price)}</span>`;return `<button class=\"service ${sel.service?.id===s.id?'selected ':''}${p?'promo':''}\" data-service-id=\"${esc(s.id)}\" onclick=\"pickService('${s.id}')\"><img class=\"svcPhoto\" src=\"${serviceImage(s.id)}\" alt=\"${esc(s.name)}\" loading=\"lazy\" onerror=\"this.style.display='none'\"><span class=\"svcText\">${promo}<b>${esc(s.name)}</b><small>${durationText(s.duration)}</small><span class=\"svcDesc\">${serviceDescription(s.id)}</span>${p?`<span class=\"promoFoot\">${p.type==='2x1'?'Llevando 2 unidades, pagás 1.':'Válido durante la vigencia de la promoción.'}</span>`:''}</span><span class=\"priceBox\">${priceHtml}</span><span class=\"check\">✓</span></button>`}\nfunction renderBooking(){setProgress();let today=new Date(data.today+'T12:00:00'),days=[0,1,2].map(i=>{let d=new Date(today);d.setDate(d.getDate()+i);return d});let sv=data.services||[];let dateHtml=days.map((d,i)=>{let key=d.toLocaleDateString('en-CA'),p=dateParts(key),label=i===0?'Hoy':i===1?'Mañana':'Pasado mañana';return `<button class=\"dateBtn ${sel.date===key?'selected':''}\" onclick=\"pickDate('${key}')\"><b>${label}</b><small>${p.day} ${p.num} · ${p.month}</small></button>`}).join('');let promo=data.promotion,svcHtml=sv.map(renderServiceCard).join(''),promoBanner=promo?`<div class=\"promoBanner\"><b>✨ PROMOCIÓN EXCLUSIVA</b><span>${esc(promoText(promo))}</span></div>`:'';$('app').innerHTML=`<div class=\"bookingHero\" style=\"background-image:url('${serviceImage(sv[0]?.id||'s1')}')\"><div class=\"bookingHeroContent\"><span class=\"kicker\">BarberFlowBR · Turnos online</span><h2>Tu próximo corte<br><em>te espera.</em></h2><p>Elegí servicio, día y horario. Todo en una sola pantalla.</p></div></div><div class=\"progress\"><i class=\"on\"></i><i></i><i></i><i></i></div><section class=\"section\"><div class=\"sectionHead\"><h2>1 · Servicio</h2><small>Elegí uno</small></div><div class=\"card\">${promoBanner}${svcHtml}</div></section><section class=\"section\"><div class=\"sectionHead\"><h2>2 · Día</h2><small>${sel.service?'Horarios según el servicio':'Primero elegí un servicio'}</small></div><div class=\"card\"><div class=\"dates\">${dateHtml}</div></div></section><section class=\"section\"><div class=\"sectionHead\"><h2>3 · Horario</h2><small>${sel.date?(p=>`${p.day} ${p.num} · ${p.month}`)(dateParts(sel.date)):''}</small></div><div class=\"card\" id=\"timeCard\"><p class=\"timeStatus\">${sel.service?'Cargando horarios disponibles…':'Elegí un servicio para ver horarios.'}</p></div></section><section class=\"section\"><div class=\"sectionHead\"><h2>4 · Tus datos</h2><small>Solo lo necesario</small></div><div class=\"card ${sel.time?'':'locked'}\"><div class=\"field\"><label>Nombre</label><input id=\"name\" autocomplete=\"name\" placeholder=\"Tu nombre\" value=\"${esc(sel.name)}\" ${sel.time?'':'disabled'} oninput=\"sel.name=this.value;updateSummary()\"></div><div class=\"field\"><label>WhatsApp</label><div class=\"row\"><input class=\"prefix\" value=\"+54 9\" disabled aria-label=\"Prefijo\"><input id=\"wa\" inputmode=\"tel\" autocomplete=\"tel\" placeholder=\"2477 201614\" value=\"${esc(clientWA?displayWA(clientWA).replace(/^\\+54 9 /,''):sel.wa)}\" ${sel.time?'':'disabled'} oninput=\"sel.wa=this.value;updateSummary()\"></div><small class=\"hint\">Ingresá tu número local, sin +54 9.</small></div><div class=\"warning\">Si cancelás con menos de 1 hora de anticipación, se notificará a Santi Toro para el posterior abono del 50% del valor del servicio.</div><div id=\"formError\" class=\"error\"></div></div></section><div id=\"summary\"></div><div class=\"miniActions\"><button class=\"btn secondary\" onclick=\"myTurns()\">Ver mis turnos</button></div>`;updateSummary();if(sel.service&&sel.date)refreshTimes()}\nfunction pickService(id){sel.service=data.services.find(s=>s.id===id)||null;sel.time=null;document.querySelectorAll('.service[data-service-id]').forEach(el=>el.classList.toggle('selected',el.dataset.serviceId===id));document.querySelectorAll('.service .check').forEach(el=>{const card=el.closest('.service');el.textContent=card?.classList.contains('selected')?'✓':''});updateSummary();refreshTimes();document.getElementById('timeCard')?.scrollIntoView({behavior:'smooth',block:'center'})}\nfunction pickDate(date){sel.date=date;sel.time=null;document.querySelectorAll('.dateBtn').forEach(el=>el.classList.toggle('selected',el.getAttribute('onclick')?.includes(`'${date}'`)));refreshTimes();updateSummary();document.getElementById('timeCard')?.scrollIntoView({behavior:'smooth',block:'center'})}\nasync function refreshTimes(){if(!sel.service||!sel.date)return;let card=$('timeCard');if(!card)return;const requestId=++timesRequest,requestedDate=sel.date,requestedService=sel.service.id;card.innerHTML='<p class=\"timeStatus\">Buscando horarios disponibles…</p>';try{let x=await api(`/availability?date=${encodeURIComponent(requestedDate)}&service=${encodeURIComponent(requestedService)}`);if(requestId!==timesRequest||sel.date!==requestedDate||sel.service?.id!==requestedService)return;times=x.times||[];renderTimes();updateSummary()}catch(e){if(requestId===timesRequest)card.innerHTML='<p class=\"empty\">No se pudieron cargar los horarios. Probá de nuevo.</p>'}}function renderTimes(){let card=$('timeCard');if(!card)return;let morning=times.filter(t=>Number(t.slice(0,2))<13),afternoon=times.filter(t=>Number(t.slice(0,2))>=13);let group=(title,arr)=>arr.length?`<div class=\"timeGroup\"><div class=\"groupTitle\">${title}</div><div class=\"times\">${arr.map(t=>`<button class=\"time ${sel.time===t?'selected':''}\" onclick=\"pickTime('${t}')\">${t}</button>`).join('')}</div></div>`:'';card.innerHTML=times.length?group('Mañana',morning)+group('Tarde',afternoon):'<p class=\"empty\">No quedan horarios disponibles para ese día con este servicio.</p>'}\nfunction pickTime(t){sel.time=t;renderTimes();let name=$('name');if(name)name.disabled=false;let wa=$('wa');if(wa)wa.disabled=false;updateSummary();document.getElementById('summary')?.scrollIntoView({behavior:'smooth',block:'center'})}\nfunction updateSummary(){let el=$('summary');if(!el)return;setProgress();const p=sel.service?promoForService(sel.service):null,price=sel.service?promoDisplayPrice(sel.service,p):null;if(!sel.service||!sel.date||!sel.time){el.innerHTML=`<div class=\"summary\"><div class=\"summaryTop\"><div><div class=\"summaryTitle\">Tu resumen</div><div class=\"summaryName\">${sel.service?'Falta elegir horario':'Elegí servicio, día y horario'}</div></div><div class=\"summaryPrice\">${sel.service?(p&&p.type==='percent'?`<span class=\"oldPrice\">${fmt(sel.service.price)}</span> ${fmt(price)}`:fmt(price)):'—'}</div></div></div>`;return}let valid=sel.name.trim()&&formatWA(sel.wa||clientWA).length===13;const priceHtml=p&&p.type==='percent'?`<span class=\"oldPrice\">${fmt(sel.service.price)}</span> ${fmt(price)}`:fmt(price);el.innerHTML=`<div class=\"summary\"><div class=\"summaryTop\"><div><div class=\"summaryTitle\">Tu turno</div><div class=\"summaryName\">${esc(sel.service.name)}${p?` · ${p.type==='2x1'?'2×1':Number(p.discount_percent)+'% OFF'}`:''}</div></div><div class=\"summaryPrice\">${priceHtml}</div></div><div class=\"summaryMeta\"><span class=\"pill\">📅 ${esc(sel.date)}</span><span class=\"pill\">🕐 ${esc(sel.time)}</span><span class=\"pill\">⏱ ${durationText(sel.service.duration)}</span></div><button class=\"btn primary\" onclick=\"reviewAndBook()\" ${valid?'':'disabled'}>Confirmar turno</button><div id=\"summaryHint\" class=\"hint\" style=\"text-align:center\">${valid?'Revisá los datos y confirmá.':'Completá nombre y WhatsApp para confirmar.'}</div></div>`}\nasync function reviewAndBook(){let name=($('name')?.value||sel.name||'').trim(),wa=formatWA($('wa')?.value||sel.wa||clientWA);let err=$('formError');if(!name||wa.length!==13){if(err)err.textContent='Completá tu nombre y un WhatsApp argentino válido.';return}sel.name=name;sel.wa=wa;clientWA=wa;try{localStorage.setItem('bfbr_whatsapp',wa)}catch(e){};let btn=document.querySelector('.summary .primary');if(btn){btn.disabled=true;btn.textContent='Confirmando…'}try{let r=await api('/book',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({service:sel.service.id,date:sel.date,time:sel.time,name,whatsapp:wa})});await loadNotifications(wa);showSuccess(r)}catch(e){if(err)err.textContent=e.data?.error||e.message;if(btn){btn.disabled=false;btn.textContent='Confirmar turno'}}}\nfunction showSuccess(r){document.querySelector('.progress')?.remove();$('app').innerHTML=`<div class=\"card success\" style=\"margin-top:24px\"><div class=\"successIcon\"><img src=\"__GITHUB_CIRCULAR_LOGO_URL__\" alt=\"BarberFlowBR\" onerror=\"this.style.display='none';this.parentElement.textContent='✓';this.parentElement.style.fontSize='42px';this.parentElement.style.color='#35d875'\"></div><div class=\"eyebrow\">Reserva confirmada</div><h1 style=\"margin-top:7px\">¡Listo, ${esc(sel.name)}!</h1><p class=\"muted\">Tu turno quedó registrado con Santi Toro.</p><div class=\"ticket\"><div class=\"ticketRow\"><span>Servicio</span><b>${esc(r.service)}</b></div><div class=\"ticketRow\"><span>Fecha</span><b>${esc(r.date)}</b></div><div class=\"ticketRow\"><span>Hora</span><b>${esc(r.time)}</b></div><div class=\"ticketRow\"><span>Duración</span><b>${durationText(r.duration)}</b></div><div class=\"ticketRow\"><span>Precio</span><b>${fmt(r.price)}</b></div></div><div class=\"address\">📍 ${esc(r.address)}<br>📞 ${esc(r.phone)}<br><br>Guardá esta pantalla como comprobante de tu reserva.</div><div class=\"pushSlot\" data-kind=\"banner\"></div><button class=\"btn primary\" onclick=\"myTurns()\">Ver mis turnos</button><button class=\"btn secondary\" onclick=\"resetAndStart()\">Reservar otro turno</button></div>`;window.pushRefreshUI&&pushRefreshUI()}\nfunction resetAndStart(){sel={service:null,date:data?.today||null,time:null,name:'',wa:''};start()}\nasync function myTurns(waArg){let wa=waArg||clientWA;if(!wa){let entered=prompt('Ingresá tu número de WhatsApp sin +54 9');if(!entered)return;wa=formatWA(entered)}else wa=formatWA(wa);if(wa.length!==13){alert('Ingresá un WhatsApp argentino válido.');return}clientWA=wa;try{localStorage.setItem('bfbr_whatsapp',wa)}catch(e){};try{let r=await api('/my-appointments?whatsapp='+encodeURIComponent(wa));await loadNotifications(wa);$('app').innerHTML=`<div class=\"hero\"><div class=\"eyebrow\">Área del cliente</div><h1>Mis turnos</h1><p>Estos son tus turnos pendientes asociados a tu WhatsApp.</p></div><div class=\"card\">${r.appointments.length?r.appointments.map(a=>`<div class=\"ticket\" style=\"margin-top:0;margin-bottom:10px\"><div class=\"ticketRow\"><span>Servicio</span><b>${esc(a.service_name)}</b></div><div class=\"ticketRow\"><span>Fecha</span><b>${esc(String(a.date).slice(0,10))}</b></div><div class=\"ticketRow\"><span>Hora</span><b>${esc(String(a.time).slice(0,5))}</b></div><div class=\"ticketRow\"><span>Precio</span><b>${fmt(a.price)}</b></div><button class=\"btn danger\" onclick=\"cancelTurn('${a.id}','${wa}')\">Cancelar turno</button></div>`).join(''):'<p class=\"empty\">No encontramos turnos pendientes con ese WhatsApp.</p>'}<div class=\"address\">📍 ${esc(r.address)}<br>📞 ${esc(r.phone)}</div></div><button class=\"btn secondary\" onclick=\"start()\">Volver a reservar</button>`}catch(e){alert(e.message)}}\nasync function loadNotifications(wa){try{let r=await api('/client-notifications?whatsapp='+encodeURIComponent(wa));clientNotes=r.notifications||[];let b=$('noteBadge');if(b){let unread=clientNotes.filter(n=>!n.seen).length;b.textContent=unread;b.classList.toggle('hidden',!unread)}}catch(e){clientNotes=[];let b=$('noteBadge');if(b)b.classList.add('hidden')}}\nasync function showNotifications(){if(!clientWA){alert('Primero ingresá tu WhatsApp para recibir avisos.');return}await loadNotifications(clientWA);$('app').innerHTML=`<div class=\"hero\"><div class=\"eyebrow\">Centro de avisos</div><h1>Notificaciones</h1><p>Acá vas a recibir avisos sobre tus turnos.</p></div><div class=\"pushSlot\" data-kind=\"card\"></div><div class=\"card\">${clientNotes.length?clientNotes.map(n=>`<div class=\"note ${n.seen?'read':''}\"><b>${esc(n.title)}</b><p class=\"muted\">${esc(n.body)}</p>${n.seen?'<small class=\"muted\">Visto</small>':`<button class=\"btn secondary\" onclick=\"readNotification('${n.id}')\">Marcar visto</button>`}</div>`).join(''):'<p class=\"empty\">No tenés avisos todavía.</p>'}</div><button class=\"btn secondary\" onclick=\"start()\">Volver</button>`;window.pushRefreshUI&&pushRefreshUI()}\nasync function readNotification(id){try{await api('/client-notifications/read',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({whatsapp:clientWA,id})});await showNotifications()}catch(e){alert(e.message)}}\nasync function cancelTurn(id,wa){let r0;try{r0=await api('/my-appointments?whatsapp='+encodeURIComponent(wa))}catch(e){alert(e.message);return}let a=r0.appointments.find(x=>x.id===id);if(!a)return;let ap=new Date(String(a.date).slice(0,10)+'T'+String(a.time).slice(0,5)+':00-03:00');let late=(ap-Date.now())<3600000;if(late&&!confirm('Estás cancelando con menos de 1 hora de anticipación. Se notificará a Santi Toro para el posterior abono del 50% del valor del servicio. ¿Confirmás la cancelación?'))return;try{let r=await api('/cancel',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,whatsapp:wa})});alert(r.late?'Turno cancelado. Se notificó a Santi Toro.':'Turno cancelado.');await myTurns(wa)}catch(e){alert(e.message)}}\nstart();\n</script><script>\n(function(){\nconst ROLE='client',ADMIN=ROLE==='admin';\nconst P=window.PUSH={role:ROLE,state:'checking',key:null,synced:false};\nconst ua=navigator.userAgent||'';\nconst isIOS=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);\nconst standalone=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;\nconst b64=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const r=atob(s),u=new Uint8Array(r.length);for(let i=0;i<r.length;i++)u[i]=r.charCodeAt(i);return u};\nconst post=(url,body)=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});\nconst hasD=()=>{try{return !!D}catch(e){return false}};\nconst say=t=>{try{(window.toast||alert)(t)}catch(e){alert(t)}};\nconst btn=(label,fn,primary)=>ADMIN?`<button class=\"${primary?'primary':'secondary'}\" style=\"width:100%;padding:12px;border-radius:13px;margin-top:2px\" onclick=\"${fn}\">${label}</button>`:`<button class=\"btn ${primary?'primary':'secondary'}\" onclick=\"${fn}\">${label}</button>`;\nconst box=(t,p,b)=>`<div class=\"pushBox\"><b>${t}</b><p>${p}</p>${b||''}</div>`;\nconst T=ADMIN?{\n  offT:'🔔 Activá los avisos',offP:'Recibí en este teléfono cada turno nuevo, cada cancelación y un recordatorio 1 hora antes de cada turno.',\n  onT:'✅ Avisos activados',onP:'Este teléfono recibe los avisos de tus turnos.'\n}:{\n  offT:'🔔 Recibí avisos de tu turno',offP:'Te avisamos 1 hora antes de tu turno y si se cancela.',\n  onT:'✅ Avisos activados',onP:'Te vamos a avisar 1 hora antes de tu turno.'\n};\nfunction html(kind){\n  const s=P.state,card=kind==='card';\n  if(s==='off')return box(T.offT,T.offP,btn('Activar avisos','PUSH.enable()',true));\n  if(s==='ios-install')return box('📲 Instalá la página para recibir avisos','En iPhone los avisos funcionan desde la pantalla de inicio: tocá el botón <b>Compartir</b> (el cuadrado con la flecha) → <b>Agregar a inicio</b> y abrí la página desde ese ícono.');\n  if(s==='on'){\n    if(ADMIN&&!card)return '';\n    return box(T.onT,T.onP,card?(ADMIN?btn('Enviar aviso de prueba','PUSH.test()',false):'')+btn('Desactivar avisos en este teléfono','PUSH.disable()',false):'');\n  }\n  if(!card)return '';\n  if(s==='denied')return box('🔕 Avisos bloqueados','Las notificaciones de este sitio están bloqueadas. Activalas desde los ajustes del teléfono o del navegador y volvé a abrir esta página.');\n  if(s==='off-server')return box('🔔 Avisos','Todavía no están configurados en el servidor.');\n  if(s==='unsupported')return box('🔔 Avisos','Este navegador no permite recibir avisos. Probá con Chrome en Android, o desde la pantalla de inicio en iPhone.');\n  return '';\n}\nP.refresh=function(){\n  document.querySelectorAll('.pushSlot').forEach(el=>{el.innerHTML=html(el.dataset.kind||'banner')});\n  if(P.state==='on'&&!P.synced&&(ADMIN?hasD():(typeof clientWA==='string'&&clientWA.length===13))){P.synced=true;sync()}\n};\nwindow.pushRefreshUI=P.refresh;\nasync function sync(){\n  try{\n    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(!sub)return;\n    if(ADMIN)await post('/admin/push/subscribe',{subscription:sub.toJSON()});\n    else await post('/push/subscribe-client',{subscription:sub.toJSON(),whatsapp:clientWA});\n  }catch(e){}\n}\nasync function init(){\n  try{\n    if(!('serviceWorker' in navigator)){P.state=isIOS&&!standalone?'ios-install':'unsupported';return P.refresh()}\n    navigator.serviceWorker.register('/sw.js').catch(()=>{});\n    if(!('PushManager' in window)||!('Notification' in window)){P.state=isIOS&&!standalone?'ios-install':'unsupported';return P.refresh()}\n    const k=await api('/push/key');P.key=k.key;\n    if(!P.key){P.state='off-server';return P.refresh()}\n    if(Notification.permission==='denied'){P.state='denied';return P.refresh()}\n    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();\n    P.state=sub&&Notification.permission==='granted'?'on':'off';\n  }catch(e){P.state='unsupported'}\n  P.refresh();\n}\nP.enable=async function(){\n  try{\n    const perm=await Notification.requestPermission();\n    if(perm!=='granted'){P.state=perm==='denied'?'denied':'off';return P.refresh()}\n    const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();\n    if(!sub){\n      const opts={userVisibleOnly:true,applicationServerKey:b64(P.key)};\n      try{sub=await reg.pushManager.subscribe(opts)}catch(e){const old=await reg.pushManager.getSubscription();if(old)await old.unsubscribe();sub=await reg.pushManager.subscribe(opts)}\n    }\n    if(ADMIN)await post('/admin/push/subscribe',{subscription:sub.toJSON()});\n    else await post('/push/subscribe-client',{subscription:sub.toJSON(),whatsapp:clientWA});\n    P.state='on';P.synced=true;\n  }catch(e){alert('No se pudieron activar los avisos: '+(e&&e.message||e))}\n  P.refresh();\n};\nP.disable=async function(){\n  try{\n    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();\n    if(sub){try{await post(ADMIN?'/admin/push/unsubscribe':'/push/unsubscribe',{endpoint:sub.endpoint})}catch(e){}await sub.unsubscribe()}\n    P.state='off';P.synced=false;\n  }catch(e){alert('No se pudieron desactivar los avisos: '+(e&&e.message||e))}\n  P.refresh();\n};\nP.test=async function(){\n  try{const r=await post('/admin/push/test');say(r.sent?'Aviso enviado. Tiene que llegarte en unos segundos.':'No hay ningún teléfono registrado. Desactivá y volvé a activar los avisos.')}catch(e){alert(e.message)}\n};\nfunction adminReload(){\n  if(!ADMIN||!hasD())return;\n  api('/admin').then(d=>{\n    D=d;const ov=document.getElementById('overlay');\n    // Si Santi tiene una hoja abierta o está en otra pestaña (por ejemplo editando horarios), no se redibuja: solo se actualiza la campanita.\n    const busy=(ov&&ov.classList.contains('show'))||(typeof view!=='undefined'&&view!=='agenda');\n    if(busy){const ab=document.getElementById('adminBadge');if(ab)ab.classList.toggle('hidden',!(D.notifications||[]).length)}else render();\n  }).catch(()=>{});\n}\nfunction clientReload(){if(!ADMIN&&typeof clientWA==='string'&&clientWA&&typeof loadNotifications==='function')loadNotifications(clientWA)}\nif('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'){adminReload();clientReload()}});\ndocument.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){adminReload();clientReload()}});\ninit();\n})();\n</script></body></html>";
-const GESTION = "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"theme-color\" content=\"#050806\"><title>Gestión · BarberFlowBR</title><link rel=\"manifest\" href=\"/manifest-gestion.webmanifest\"><link rel=\"apple-touch-icon\" href=\"/icon.png\"><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-title\" content=\"BarberFlowBR\"><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black\"><style>\n:root{--bg:#050806;--bg2:#0a0f0c;--card:rgba(22,27,24,.72);--card2:rgba(255,255,255,.065);--text:#f5f7f5;--muted:#9da59f;--line:rgba(255,255,255,.10);--green:#34c759;--br-green:#009c3b;--yellow:#ffdf00;--red:#ff453a;--blue:#0a84ff;--shadow:0 18px 50px rgba(0,0,0,.28);font-family:-apple-system,BlinkMacSystemFont,\"SF Pro Display\",\"SF Pro Text\",\"Helvetica Neue\",Arial,sans-serif;color-scheme:dark}*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;min-height:100vh;color:var(--text);background:radial-gradient(700px 500px at 15% -10%,rgba(0,156,59,.22),transparent 62%),radial-gradient(650px 520px at 105% 8%,rgba(0,39,118,.20),transparent 62%),radial-gradient(520px 420px at 52% 105%,rgba(255,223,0,.08),transparent 65%),var(--bg);font-size:16px;overflow-x:hidden}body:before{content:\"\";position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 20% 30%,rgba(0,156,59,.06),transparent 30%),radial-gradient(circle at 80% 70%,rgba(0,39,118,.06),transparent 30%);filter:blur(30px)}button,input,select,textarea{font:inherit}button{border:0;background:none;color:inherit;cursor:pointer}button:active{transform:scale(.97)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid rgba(52,199,89,.9);outline-offset:2px}.app{min-height:100vh;padding-bottom:100px}.top{padding:calc(18px + env(safe-area-inset-top)) 18px 8px;max-width:780px;margin:auto}.brand{font-weight:800;letter-spacing:-.5px;font-size:21px;display:flex;align-items:center;min-height:58px}.brandLogo{display:block;width:auto;height:auto;max-width:280px;max-height:58px;object-fit:contain}.brand span{background:linear-gradient(110deg,var(--br-green),var(--yellow),#fff,#002776);-webkit-background-clip:text;background-clip:text;color:transparent}.subtitle{color:var(--muted);font-size:13px;margin-top:4px}.content{max-width:780px;margin:auto;padding:10px 16px 30px}.view{display:none;animation:fadeUp .3s ease both}.view.active{display:block}@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}h1{font-size:34px;letter-spacing:-1.5px;margin:12px 2px 20px}h2{font-size:22px;letter-spacing:-.5px;margin:0 0 12px}.section-title{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;margin:25px 4px 9px}.card{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);overflow:hidden}.hero{padding:20px;position:relative;overflow:hidden}.hero:after{content:\"\";position:absolute;width:180px;height:180px;border-radius:50%;right:-80px;top:-90px;background:radial-gradient(circle,rgba(0,156,59,.24),transparent 68%);filter:blur(8px);pointer-events:none}.date{color:var(--muted);font-size:15px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}.metric{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:13px}.metric b{font-size:22px;display:block}.metric span{color:var(--muted);font-size:12px}.daynav{display:flex;align-items:center;justify-content:space-between;margin:15px 2px}.daynav-center{display:flex;align-items:center;gap:8px}.todaybtn{padding:8px 12px;border-radius:12px;background:rgba(52,199,89,.12);border:1px solid rgba(52,199,89,.18);color:#7bea98;font-size:13px;font-weight:650}.iconbtn{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.07);border:1px solid var(--line);font-size:22px}.next-card{margin:0 0 16px;padding:16px;border-radius:20px;background:linear-gradient(120deg,rgba(0,156,59,.16),rgba(0,39,118,.10));border:1px solid rgba(52,199,89,.18);display:flex;align-items:center;gap:12px}.next-card.now{border-color:rgba(52,199,89,.42);box-shadow:0 12px 34px rgba(0,156,59,.12)}.next-time{font-size:21px;font-weight:850;min-width:56px;letter-spacing:-.5px}.next-label{display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:#7bea98;font-weight:800;margin-bottom:3px}.next-main{flex:1;min-width:0}.next-main b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.next-main small{color:var(--muted)}.quick-done{width:40px;height:40px;border-radius:50%;background:rgba(52,199,89,.16);color:#73e993;border:1px solid rgba(52,199,89,.22);font-size:18px}.timeline{background:transparent;border:0;box-shadow:none;overflow:visible}.appointment{display:grid;grid-template-columns:58px 1fr;min-height:100px}.time{color:#8d958f;font-size:13px;padding:18px 8px 0 0;text-align:right}.event{width:100%;text-align:left;margin:7px 0;padding:13px 14px;border-radius:17px;background:rgba(24,30,26,.78);border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.18);border-left:3px solid var(--br-green);backdrop-filter:blur(18px)}.event.pending{border-left-color:var(--yellow)}.event.cancelled{border-left-color:var(--red);opacity:.58}.event.done{border-left-color:var(--green);opacity:.78}.event.noshow{border-left-color:#8b918d;opacity:.66}.event-head{display:flex;justify-content:space-between;gap:8px}.event-name{font-weight:650}.event-service{font-size:14px;color:var(--muted);margin-top:4px}.event-price{font-weight:650;white-space:nowrap}.badge{font-size:10px;border-radius:8px;padding:3px 7px;background:rgba(255,223,0,.12);color:var(--yellow);margin-left:5px}.badge.done{background:rgba(52,199,89,.13);color:#65e383}.badge.cancelled{background:rgba(255,69,58,.13);color:#ff8179}.badge.noshow{background:rgba(255,255,255,.08);color:#c6ccc8}.wa-actions{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}.wa-label{font-weight:800;font-size:12px;margin-bottom:7px}.wa-btn{border:0;border-radius:10px;padding:8px 10px;margin:3px 4px 0 0;background:#fff;color:var(--text);font-weight:700;font-size:12px;cursor:pointer}.wa-btn:active{transform:scale(.98)}.event-actions{display:flex;gap:7px;margin-top:10px}.event-actions button{padding:8px 9px;border-radius:11px;background:rgba(255,255,255,.065);border:1px solid var(--line);font-size:12px;font-weight:700;flex:1}.event-actions .done-btn{color:#72ed92;background:rgba(52,199,89,.10)}.event-actions .cancel-btn{color:#ff8179;background:rgba(255,69,58,.10)}.event-actions .edit-btn{color:#8cc9ff;background:rgba(10,132,255,.09)}.empty{padding:38px 20px;text-align:center;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:20px;backdrop-filter:blur(20px)}.empty strong{display:block;color:var(--text);font-size:17px;margin-bottom:5px}.search{width:100%;background:rgba(118,118,128,.24);border:1px solid rgba(255,255,255,.06);color:var(--text);border-radius:13px;padding:11px 13px;outline:none;margin-bottom:10px}.list-row{display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--line);width:100%;text-align:left}.list-row:last-child{border-bottom:0}.avatar{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,rgba(0,156,59,.35),rgba(0,39,118,.35));border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;font-weight:750;color:#fff;flex:none}.row-main{min-width:0;flex:1}.row-main b{display:block}.row-main small{color:var(--muted)}.chev{color:#777e79;font-size:23px}.service-grid{display:grid;gap:10px}.service-card{display:flex;align-items:center;gap:12px;padding:15px 16px;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);backdrop-filter:blur(20px)}.service-main{flex:1;min-width:0}.service-main b{display:block}.service-main small{color:var(--muted)}.service-price{font-weight:750}.mini-actions{display:flex;gap:5px}.mini-actions button{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.07);border:1px solid var(--line)}.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:var(--shadow)}.stat b{font-size:21px;display:block}.stat small{color:var(--muted)}.chart{padding:18px;overflow:hidden}.bars{display:flex;align-items:flex-end;height:164px;gap:8px;border-bottom:1px solid var(--line);padding:10px 4px 0}.bar-wrap{height:154px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0}.bar-wrap .bar{width:100%;max-width:30px;min-height:4px;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,var(--blue),var(--green));opacity:.9}.bar-wrap span{font-size:11px;color:var(--muted);margin-top:7px;text-transform:capitalize}.nav{position:fixed;z-index:10;bottom:0;left:0;right:0;background:rgba(10,12,11,.82);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-top:1px solid rgba(255,255,255,.10);padding:8px 8px calc(8px + env(safe-area-inset-bottom));display:flex;justify-content:center}.nav-inner{width:100%;max-width:780px;display:grid;grid-template-columns:repeat(4,minmax(68px,1fr))}.tab{color:#7f8781;font-size:11px;text-align:center;padding:4px;min-height:43px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}.tab .ico{display:block;font-size:21px;line-height:25px}.tab.active{color:#fff}.tab.active .ico{color:var(--br-green);text-shadow:0 0 14px rgba(0,156,59,.55)}.fab{position:fixed;right:20px;bottom:94px;width:57px;height:57px;border-radius:50%;background:linear-gradient(145deg,#16b957,#007d31);color:#fff;font-size:31px;box-shadow:0 10px 30px rgba(0,156,59,.30),inset 0 1px 0 rgba(255,255,255,.2);z-index:5}.bell{position:relative;width:43px;height:43px;border-radius:50%;background:rgba(255,255,255,.07);border:1px solid var(--line);font-size:21px}.dot{position:absolute;right:5px;top:4px;width:8px;height:8px;background:var(--red);border-radius:50%}.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:20;align-items:flex-end;backdrop-filter:blur(7px)}.overlay.show{display:flex}.sheet{width:100%;max-height:92vh;overscroll-behavior:contain;overflow:auto;background:rgba(20,23,21,.94);border:1px solid rgba(255,255,255,.10);border-bottom:0;border-radius:27px 27px 0 0;padding:10px 18px calc(24px + env(safe-area-inset-bottom));animation:sheetUp .25s cubic-bezier(.2,.8,.2,1);box-shadow:0 -20px 60px rgba(0,0,0,.35);backdrop-filter:blur(30px)}@keyframes sheetUp{from{transform:translateY(100%)}to{transform:none}}.handle{width:38px;height:5px;background:#626862;border-radius:4px;margin:4px auto 17px}.field{margin:12px 0}.field label{display:block;color:#aeb5b0;font-size:13px;margin:0 4px 6px}.field input,.field select,.field textarea{width:100%;border:1px solid var(--line);background:rgba(118,118,128,.18);color:var(--text);border-radius:13px;padding:12px;outline:none}.field textarea{min-height:75px;resize:vertical}.actions{display:flex;gap:9px;margin-top:18px}.actions button{flex:1;padding:13px;border-radius:14px;font-weight:650}.primary,.save{background:var(--br-green);color:#fff;border:1px solid rgba(255,255,255,.08);box-shadow:0 8px 22px rgba(0,156,59,.20)}.secondary{background:rgba(255,255,255,.08);border:1px solid var(--line)}.danger{background:rgba(255,69,58,.12);color:#ff8179;border:1px solid rgba(255,69,58,.15)}.notice{padding:12px 13px;border-radius:13px;background:rgba(255,214,10,.08);border:1px solid rgba(255,214,10,.15);color:#ddd59a;font-size:13px;line-height:1.4;margin-top:12px}.muted{color:var(--muted)}.detail{padding:20px}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}.detail-box{background:rgba(255,255,255,.055);border:1px solid var(--line);border-radius:14px;padding:13px}.detail-box small{display:block;color:var(--muted)}.detail-box b{font-size:20px}.section{margin-top:22px}.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,14px);z-index:50;background:rgba(35,38,36,.96);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 35px rgba(0,0,0,.35);backdrop-filter:blur(22px);padding:11px 16px;border-radius:15px;color:#fff;font-size:14px;opacity:0;pointer-events:none;transition:.2s}.toast.show{opacity:1;transform:translate(-50%,0)}\n\n.topline{display:flex;align-items:center;justify-content:space-between;gap:12px}.topline .bell{flex:0 0 auto}.bell .dot{display:block}.hidden{display:none!important}.section-kicker{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 8px;color:var(--muted);font-size:12px}.event-actions button{min-height:36px}.event-actions .secondary{color:#dfe5e1}.profile-hero{padding:20px;background:linear-gradient(135deg,rgba(0,156,59,.18),rgba(0,39,118,.13));border:1px solid rgba(52,199,89,.18);border-radius:22px}.schedule-grid{display:grid;gap:9px}.schedule-row{display:grid;grid-template-columns:88px 1fr;gap:9px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}.schedule-row:last-child{border-bottom:0}.schedule-day{font-weight:700}.schedule-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px}.schedule-fields input{min-width:0}.schedule-closed{color:var(--muted);font-size:12px}.contact-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:15px}.contact-stat{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:14px;padding:11px}.contact-stat b{display:block;font-size:18px}.contact-stat small{color:var(--muted);font-size:11px}.action-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.action-grid button{padding:12px;border-radius:13px;font-weight:750}.edit-btn{color:#8cc9ff!important;background:rgba(10,132,255,.10)!important}.danger-btn{color:#ff8179!important;background:rgba(255,69,58,.10)!important}.success-btn{color:#72ed92!important;background:rgba(52,199,89,.10)!important}.warning-btn{color:#f1d56a!important;background:rgba(255,214,10,.09)!important}.schedule-save{margin-top:12px}.mini-note{font-size:11px;color:var(--muted);line-height:1.4;margin-top:8px}@media(max-width:390px){.brandLogo{max-width:230px;max-height:48px}.schedule-row{grid-template-columns:76px 1fr}.schedule-fields{grid-template-columns:1fr}.event-actions{flex-wrap:wrap}.event-actions button{flex:1 1 45%}}\n/* BarberFlowBR V3 — Gestión visual layer */\n:root{--gold:#ffdf00;--green3:#00e676;--blue2:#2787ff;--purple:#a86bff}\nbody{font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif;background:radial-gradient(700px 500px at -5% -5%,rgba(0,184,74,.22),transparent 64%),radial-gradient(650px 520px at 110% 5%,rgba(20,86,217,.18),transparent 64%),radial-gradient(550px 450px at 55% 105%,rgba(255,223,0,.08),transparent 68%),#030705}\nbody:after{content:\"\";position:fixed;z-index:-1;inset:0;pointer-events:none;background:linear-gradient(125deg,transparent 14%,rgba(0,184,74,.035) 27%,transparent 40%,rgba(255,223,0,.035) 62%,transparent 74%,rgba(39,135,255,.035) 86%,transparent);transform:skewY(-3deg)}\n\n.top{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:12px}.topline{padding-bottom:12px;border-bottom:1px solid rgba(0,184,74,.26);position:relative}.topline:after{content:\"\";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--green3),var(--gold),var(--blue2),transparent);box-shadow:0 0 18px rgba(0,230,118,.28)}.brandLogo{max-width:265px;filter:drop-shadow(0 5px 18px rgba(0,0,0,.34))}.bell{background:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,.035));border-color:rgba(0,184,74,.30)}\nh1{font-size:36px;font-weight:900;margin-bottom:18px}.hero{background:linear-gradient(145deg,rgba(7,23,15,.90),rgba(7,15,25,.80));border-color:rgba(0,230,118,.16)}.metric{background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(0,184,74,.035));border-color:rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}.metric:first-child{border-color:rgba(0,230,118,.26)}.metric:nth-child(2){border-color:rgba(39,135,255,.24)}.metric b{font-size:24px}.daynav{margin:18px 2px 11px}.todaybtn{background:rgba(0,230,118,.10);border-color:rgba(0,230,118,.25)}.iconbtn{background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.10)}\n.next-card{background:linear-gradient(120deg,rgba(0,184,74,.17),rgba(20,86,217,.10));border-color:rgba(0,230,118,.25)}.next-card.now{box-shadow:0 0 28px rgba(0,184,74,.12)}.quick-done{background:linear-gradient(145deg,rgba(0,230,118,.25),rgba(0,156,59,.12));border-color:rgba(0,230,118,.35)}\n.event{padding:13px 13px 12px;border-radius:20px;background:linear-gradient(145deg,rgba(10,24,17,.90),rgba(5,15,12,.80));border-color:rgba(255,255,255,.09);box-shadow:0 14px 36px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.035);border-left-width:4px}.event.pending{border-left-color:var(--gold);box-shadow:0 12px 35px rgba(0,0,0,.28),0 0 0 1px rgba(255,223,0,.04)}.event.done{border-left-color:var(--green3)}.event.cancelled{border-left-color:var(--red)}\n.event-person{display:flex;align-items:flex-start;gap:11px}.client-avatar{width:48px;height:48px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-weight:900;font-size:14px;color:#fff;background:radial-gradient(circle at 35% 25%,rgba(255,223,0,.30),rgba(0,156,59,.30) 44%,rgba(20,86,217,.28));border:2px solid rgba(255,223,0,.68);box-shadow:0 0 0 3px rgba(0,184,74,.08),0 7px 18px rgba(0,0,0,.24)}.event-body{min-width:0;flex:1}.event-name{font-weight:850;font-size:15px}.event-price{font-size:15px;font-weight:900;color:#fff}.event-service{font-size:13px;margin-top:4px}.event-phone{display:block;margin-top:5px;font-size:12px;color:#aeb9b2}.wa-wrap{position:relative;margin-top:9px}.wa-trigger{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border-radius:999px;background:linear-gradient(145deg,rgba(0,230,118,.13),rgba(0,156,59,.08));border:1px solid rgba(0,230,118,.45);color:#9dffbd;font-size:12px;font-weight:850;box-shadow:0 6px 18px rgba(0,184,74,.08)}.wa-trigger .wa-arrow{font-size:15px;color:#b9ffd0}.wa-menu{display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:min(310px,calc(100vw - 54px));padding:12px;border-radius:20px;background:rgba(5,14,11,.97);border:1px solid rgba(0,230,118,.28);box-shadow:0 20px 55px rgba(0,0,0,.48),0 0 0 1px rgba(255,223,0,.05);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px)}.wa-menu.show{display:block;animation:menuIn .16s ease both}@keyframes menuIn{from{opacity:0;transform:translateY(-5px) scale(.98)}to{opacity:1;transform:none}}.wa-menu-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding:2px 2px 6px}.wa-menu-head b{font-size:14px}.wa-close{font-size:18px;color:#aab4ae}.wa-option{width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:11px;border-radius:15px;margin-top:7px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045)}.wa-option strong{display:block;font-size:13px}.wa-option small{display:block;color:var(--muted);font-size:10px;margin-top:2px}.wa-option .wa-opt-ico{width:31px;height:31px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;font-size:16px}.wa-option.confirm{border-color:rgba(0,230,118,.30)}.wa-option.confirm .wa-opt-ico{background:rgba(0,230,118,.18);color:#59f89a}.wa-option.reminder{border-color:rgba(39,135,255,.30)}.wa-option.reminder .wa-opt-ico{background:rgba(39,135,255,.18);color:#8cc9ff}.wa-option.thanks{border-color:rgba(168,107,255,.34)}.wa-option.thanks .wa-opt-ico{background:rgba(168,107,255,.18);color:#c69cff}\n.event-actions{gap:7px;margin-top:11px}.event-actions button{min-height:37px;border-radius:12px;background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.09)}.event-actions .done-btn{background:rgba(0,230,118,.10)!important;border-color:rgba(0,230,118,.18)}.event-actions .cancel-btn{background:rgba(255,69,58,.09)!important;border-color:rgba(255,69,58,.18)}.event-actions .warning-btn{background:rgba(255,223,0,.08)!important;border-color:rgba(255,223,0,.18)}\n.list-row{background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(0,184,74,.02));padding:13px 14px}.avatar{background:radial-gradient(circle at 30% 25%,rgba(255,223,0,.34),rgba(0,156,59,.32) 45%,rgba(20,86,217,.30));border-color:rgba(255,223,0,.48);box-shadow:0 5px 15px rgba(0,0,0,.20)}.search{background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.10);border-radius:15px;padding:13px}.service-card,.stat{background:linear-gradient(145deg,rgba(10,23,17,.88),rgba(5,14,20,.78));border-color:rgba(255,255,255,.09)}.service-card:nth-child(3n+1){border-left:3px solid var(--green3)}.service-card:nth-child(3n+2){border-left:3px solid var(--gold)}.service-card:nth-child(3n){border-left:3px solid var(--blue2)}\n.nav{background:rgba(4,9,7,.91);border-top-color:rgba(0,184,74,.22);box-shadow:0 -12px 35px rgba(0,0,0,.25)}.tab{font-weight:650}.tab.active{color:#fff}.tab.active .ico{color:var(--green3);text-shadow:0 0 14px rgba(0,230,118,.48)}.fab{background:linear-gradient(145deg,#00d65b,#009c3b);border:1px solid rgba(255,223,0,.30);box-shadow:0 12px 32px rgba(0,184,74,.28),0 0 0 4px rgba(0,184,74,.06)}\n.sheet{background:linear-gradient(145deg,rgba(12,22,17,.98),rgba(5,14,20,.97));border-color:rgba(0,230,118,.20)}.primary,.save{background:linear-gradient(110deg,#00a83f,#00d65b);border-color:rgba(255,255,255,.14)}.secondary{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.10)}\n\n/* V3 PREMIUM VISUAL — same architecture/functions */\n:root{--br-green:#00d95f;--br-green2:#08a94d;--br-yellow:#ffe000;--br-blue:#1d73ff;--br-blue2:#00b7ff;--br-purple:#a66cff;--ink:#020605;--glass:rgba(7,17,14,.82);--glass2:rgba(10,22,19,.68)}\nhtml,body{background:#020504!important}body{font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Arial,sans-serif!important;background:radial-gradient(900px 520px at 0% -8%,rgba(0,217,95,.18),transparent 58%),radial-gradient(800px 520px at 105% 12%,rgba(29,115,255,.16),transparent 60%),radial-gradient(700px 500px at 50% 100%,rgba(255,224,0,.075),transparent 65%),linear-gradient(180deg,#010303 0,#06100c 52%,#020504 100%)!important;color:#f7faf8}\nbody:after{content:\"\";position:fixed;inset:0;pointer-events:none;z-index:-1;opacity:.65;background:linear-gradient(126deg,transparent 12%,rgba(0,217,95,.045) 24%,transparent 34%,rgba(255,224,0,.04) 56%,transparent 68%,rgba(29,115,255,.045) 84%,transparent 94%);transform:skewY(-3deg);filter:blur(8px)}\n.app{padding-bottom:112px}.top{max-width:820px!important;padding:12px 14px 10px!important;position:relative}.topline{padding:6px 2px 12px!important;border-bottom:1px solid rgba(0,217,95,.24);position:relative}.topline:after{content:\"\";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:linear-gradient(90deg,var(--br-green) 0 32%,var(--br-yellow) 32% 58%,var(--br-blue) 58% 78%,transparent 92%);box-shadow:0 0 18px rgba(0,217,95,.3)}.brand{min-height:62px!important}.brandLogo{max-width:305px!important;max-height:64px!important;filter:drop-shadow(0 5px 18px rgba(0,0,0,.55))}.subtitle{font-size:12px!important;color:#b2beb8!important;letter-spacing:.05em}.bell{width:48px!important;height:48px!important;border-radius:50%!important;background:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,.025))!important;border:2px solid var(--br-green)!important;box-shadow:0 0 0 4px rgba(0,217,95,.06),0 8px 28px rgba(0,0,0,.4)!important}\n.content{max-width:820px!important;padding:10px 12px 26px!important}.view{animation:fadeUp .22s ease both}h1{font-size:35px!important;font-weight:900!important;letter-spacing:-1.8px!important;margin:14px 4px 15px!important}.hero{border-radius:25px!important;background:linear-gradient(135deg,rgba(0,217,95,.11),rgba(0,39,118,.12) 55%,rgba(255,224,0,.055))!important;border:1px solid rgba(0,217,95,.22)!important;box-shadow:0 18px 55px rgba(0,0,0,.35),inset 0 1px rgba(255,255,255,.04)!important;position:relative;overflow:hidden}.hero:before{content:\"\";position:absolute;inset:0;background:linear-gradient(118deg,transparent 0 35%,rgba(0,217,95,.045) 45%,transparent 56%,rgba(255,224,0,.04) 70%,transparent 80%);pointer-events:none}.date{font-size:13px!important;color:#b8c4be!important}.metrics{gap:10px!important}.metric{border-radius:18px!important;background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.025))!important;border:1px solid rgba(0,217,95,.24)!important;box-shadow:inset 0 1px rgba(255,255,255,.05)}.metric:first-child{border-color:rgba(0,217,95,.38)}.metric b{font-size:25px!important}.metric span{font-size:12px!important}.daynav{margin:16px 4px 11px!important}.daynav-center strong{font-size:19px}.todaybtn{background:rgba(0,217,95,.11)!important;border-color:rgba(0,217,95,.35)!important;color:#65f596!important}.iconbtn{border-color:rgba(29,115,255,.38)!important;background:rgba(255,255,255,.055)!important}.next-card{border-radius:20px!important;background:linear-gradient(110deg,rgba(0,217,95,.13),rgba(0,39,118,.10))!important;border-color:rgba(0,217,95,.28)!important}\n.timeline{margin-top:5px}.appointment{display:block!important;min-height:0!important}.appointment>.time{display:none!important}.event{margin:10px 0!important;padding:15px 13px 13px!important;border-radius:23px!important;background:linear-gradient(145deg,rgba(8,24,19,.94),rgba(4,13,11,.90))!important;border:1px solid rgba(255,255,255,.11)!important;border-left:4px solid var(--br-yellow)!important;box-shadow:0 16px 42px rgba(0,0,0,.34),inset 0 1px rgba(255,255,255,.04)!important;position:relative;overflow:visible}.event.pending{border-left-color:var(--br-yellow)!important;box-shadow:0 16px 42px rgba(0,0,0,.36),0 0 0 1px rgba(255,224,0,.05),inset 0 1px rgba(255,255,255,.04)!important}.event.done{border-left-color:var(--br-green)!important}.event.cancelled{border-left-color:#ff3b30!important}.event.noshow{border-left-color:#9b9b9b!important}.event-person{display:flex!important;gap:12px!important;align-items:flex-start!important}.client-avatar{width:64px!important;height:64px!important;border-radius:50%!important;display:grid!important;place-items:center!important;flex:none!important;background:radial-gradient(circle at 30% 25%,#153d2b,#07100d 68%)!important;border:2px solid var(--br-yellow)!important;box-shadow:0 0 0 3px rgba(0,217,95,.13),0 6px 18px rgba(0,0,0,.35)!important;font-weight:900!important;font-size:17px!important}.event-body{min-width:0!important;flex:1!important}.event-head{align-items:flex-start!important}.event-name{font-size:17px!important;font-weight:850!important;line-height:1.18}.event-price{font-size:17px!important;font-weight:900!important}.badge{display:inline-block!important;margin:0 0 0 5px!important;border-radius:999px!important;padding:4px 8px!important;font-size:10px!important;background:rgba(255,224,0,.14)!important;border:1px solid rgba(255,224,0,.32)!important}.badge.done{background:rgba(0,217,95,.12)!important;color:#64f294!important;border-color:rgba(0,217,95,.3)!important}.event-service{margin-top:7px!important;color:#c6d0cb!important;font-size:13px!important}.event-phone{display:block;margin-top:5px;color:#86bfff!important;font-size:12px!important}.event-phone:before{content:\"\"}.wa-wrap{position:absolute!important;right:13px!important;top:79px!important}.wa-trigger{padding:8px 11px!important;border-radius:999px!important;background:linear-gradient(135deg,rgba(0,217,95,.18),rgba(0,156,59,.08))!important;border:1px solid rgba(0,217,95,.65)!important;color:#dfffe9!important;font-weight:800!important;font-size:12px!important;box-shadow:0 7px 18px rgba(0,0,0,.22)!important}.wa-trigger .wa-arrow{color:#7fffa7}.wa-menu{position:absolute!important;right:0!important;top:44px!important;width:min(315px,calc(100vw - 34px))!important;padding:10px!important;border-radius:20px!important;background:rgba(3,13,10,.97)!important;border:1px solid rgba(0,183,255,.55)!important;box-shadow:0 24px 65px rgba(0,0,0,.62),0 0 28px rgba(0,183,255,.09)!important;backdrop-filter:blur(24px)!important;z-index:50!important;display:none}.wa-menu.show{display:block!important;animation:menuIn .16s ease both}.wa-menu-head{display:flex!important;align-items:center!important;justify-content:space-between!important;padding:5px 6px 10px!important;font-size:16px!important}.wa-close{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.06);font-size:22px;color:#cbd4d0}.wa-option{display:flex!important;align-items:center!important;gap:10px!important;width:100%!important;text-align:left!important;padding:11px!important;margin:5px 0!important;border-radius:16px!important;background:rgba(255,255,255,.035)!important;border:1px solid rgba(255,255,255,.10)!important}.wa-option.confirm{border-color:rgba(0,217,95,.5)!important}.wa-option.reminder{border-color:rgba(29,115,255,.5)!important}.wa-option.thanks{border-color:rgba(166,108,255,.55)!important}.wa-opt-ico{width:35px;height:35px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.08);font-size:18px;flex:none}.wa-option.confirm .wa-opt-ico{background:rgba(0,217,95,.18);color:#6dffa0}.wa-option.reminder .wa-opt-ico{background:rgba(29,115,255,.18);color:#8fc4ff}.wa-option.thanks .wa-opt-ico{background:rgba(166,108,255,.18);color:#cba7ff}.wa-option strong{display:block;font-size:13px}.wa-option small{display:block;color:#8f9b95;font-size:10px;margin-top:2px}.event-actions{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin-top:13px!important;padding-top:1px!important}.event-actions button{min-height:42px!important;border-radius:14px!important;background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.11)!important;font-size:12px!important;font-weight:850!important}.event-actions .edit-btn{color:#83c5ff!important;border-color:rgba(29,115,255,.52)!important;background:rgba(29,115,255,.09)!important}.event-actions .done-btn{color:#65f596!important;border-color:rgba(0,217,95,.55)!important;background:rgba(0,217,95,.10)!important}.event-actions .warning-btn{color:#ffe95d!important;border-color:rgba(255,224,0,.5)!important;background:rgba(255,224,0,.08)!important}.event-actions .cancel-btn{color:#ff7f77!important;border-color:rgba(255,59,48,.52)!important;background:rgba(255,59,48,.08)!important}.empty{border-radius:22px!important;background:rgba(10,20,16,.75)!important;border-color:rgba(0,217,95,.18)!important}.search{border-radius:16px!important;background:rgba(255,255,255,.055)!important;border-color:rgba(0,183,255,.22)!important}.list-row{padding:14px 12px!important}.avatar,.client-avatar{background:radial-gradient(circle at 30% 25%,#0d4c2c,#07110d 72%)!important}.avatar{border-color:rgba(0,217,95,.45)!important}.service-card,.stat,.chart{border-radius:20px!important;background:linear-gradient(145deg,rgba(10,22,18,.82),rgba(4,12,10,.82))!important;border-color:rgba(255,255,255,.10)!important}.nav{background:rgba(3,9,7,.92)!important;border-top:1px solid rgba(0,217,95,.18)!important;box-shadow:0 -14px 35px rgba(0,0,0,.35)!important;padding:8px 8px calc(8px + env(safe-area-inset-bottom))!important}.nav-inner{max-width:820px!important}.nav .tab{border-radius:17px!important;color:#8e9a94!important;min-height:57px!important}.nav .tab.active{background:linear-gradient(180deg,rgba(0,217,95,.18),rgba(0,217,95,.055))!important;color:#f8fff9!important;box-shadow:inset 0 0 0 1px rgba(0,217,95,.25),0 0 22px rgba(0,217,95,.08)!important}.nav .tab.active .ico{color:var(--br-yellow)!important}.nav .ico{font-size:23px!important}.fab{width:58px!important;height:58px!important;border-radius:50%!important;background:linear-gradient(145deg,var(--br-green),#009c3b)!important;border:3px solid rgba(255,255,255,.14)!important;box-shadow:0 10px 30px rgba(0,217,95,.25)!important}.overlay{backdrop-filter:blur(8px)!important;background:rgba(0,0,0,.68)!important}.sheet{background:linear-gradient(160deg,#0b1712,#07100c 55%,#06110d)!important;border:1px solid rgba(0,217,95,.22)!important;border-radius:28px 28px 0 0!important;box-shadow:0 -20px 70px rgba(0,0,0,.55)!important}.save,.primary{background:linear-gradient(135deg,#12df65,#009c3b)!important;border-color:rgba(0,217,95,.6)!important;box-shadow:0 9px 24px rgba(0,217,95,.15)!important}.secondary{background:rgba(255,255,255,.055)!important}.danger{background:rgba(255,59,48,.11)!important;border-color:rgba(255,59,48,.35)!important}\n@keyframes menuIn{from{opacity:0;transform:translateY(-5px) scale(.98)}to{opacity:1;transform:none}}@media(max-width:520px){.brandLogo{max-width:245px!important;max-height:55px!important}.content{padding-left:10px!important;padding-right:10px!important}h1{font-size:32px!important}.event{padding:13px 11px 12px!important}.client-avatar{width:58px!important;height:58px!important}.wa-wrap{right:10px!important;top:74px!important}.event-name{font-size:16px!important}.event-price{font-size:15px!important}.event-phone{max-width:calc(100% - 120px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.event-actions{margin-top:15px!important}.nav .tab{min-height:54px!important;font-size:10px!important}}\n\n\n/* V3.1 ZASON VISUAL — presentation only */\n:root{--ink:#020604;--green:#00e676;--green2:#00b94f;--yellow:#ffe000;--blue:#168cff;--cyan:#00d9ff;--purple:#9b6cff;--glass:rgba(7,20,14,.78)}\nbody{background:#010403!important;background-image:radial-gradient(800px 520px at -10% 0%,rgba(0,230,118,.24),transparent 58%),radial-gradient(700px 500px at 110% 8%,rgba(22,140,255,.22),transparent 58%),radial-gradient(600px 430px at 80% 100%,rgba(255,224,0,.13),transparent 62%),linear-gradient(135deg,rgba(0,230,118,.025),transparent 35%,rgba(0,39,118,.035) 70%,transparent)!important}\nbody:after{content:\"\";position:fixed;inset:auto -12% 4% -18%;height:180px;transform:rotate(-7deg);background:linear-gradient(90deg,transparent,rgba(0,230,118,.08) 18%,rgba(255,224,0,.12) 46%,rgba(22,140,255,.08) 72%,transparent);filter:blur(16px);pointer-events:none;z-index:-1}\n.top{position:relative!important;padding-top:calc(10px + env(safe-area-inset-top))!important;padding-bottom:12px!important}\n.top:before{content:\"\";position:absolute;left:-12vw;right:-12vw;top:0;height:92px;background:linear-gradient(120deg,rgba(0,230,118,.08),transparent 36%,rgba(0,39,118,.12) 70%,transparent);clip-path:polygon(0 18%,18% 0,42% 26%,65% 5%,100% 25%,100% 72%,70% 56%,45% 83%,20% 60%,0 82%);pointer-events:none}\n.top:after{content:\"\"}\n.topline{position:relative;z-index:1}\n.brandLogo{max-width:300px!important;max-height:62px!important;filter:drop-shadow(0 6px 18px rgba(0,0,0,.65))!important}\n.subtitle{font-weight:700!important;letter-spacing:.02em!important;color:#c5d2ca!important}\n.bell{position:relative!important;z-index:2!important;background:linear-gradient(145deg,rgba(0,230,118,.16),rgba(0,39,118,.16))!important;border:1px solid rgba(0,230,118,.55)!important;box-shadow:0 0 0 4px rgba(0,230,118,.05),0 10px 28px rgba(0,0,0,.4)!important}\n.content{padding-top:14px!important}\nh1{font-size:38px!important;font-weight:950!important;letter-spacing:-2px!important;text-shadow:0 8px 28px rgba(0,0,0,.5)!important}\nh2{font-weight:900!important}\n.hero{border-color:rgba(0,230,118,.30)!important;background:linear-gradient(135deg,rgba(0,230,118,.13),rgba(0,39,118,.13) 55%,rgba(255,224,0,.08))!important;box-shadow:0 20px 55px rgba(0,0,0,.42),inset 0 1px rgba(255,255,255,.08)!important}\n.hero:before{content:\"\";position:absolute;inset:0;background:linear-gradient(105deg,transparent 0 38%,rgba(255,224,0,.05) 45%,transparent 56%,rgba(0,217,255,.05) 68%,transparent 78%);pointer-events:none}\n.metrics{gap:12px!important}\n.metric{position:relative;overflow:hidden;border-radius:20px!important;background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(0,230,118,.05))!important;border-color:rgba(0,230,118,.24)!important;box-shadow:inset 0 1px rgba(255,255,255,.05),0 12px 28px rgba(0,0,0,.22)!important}\n.metric:first-child:after{content:\"✂\";position:absolute;right:-7px;bottom:-13px;font-size:62px;color:rgba(0,230,118,.08);transform:rotate(-15deg)}\n.metric:nth-child(2):after{content:\"R$\";position:absolute;right:-4px;bottom:-12px;font-size:56px;font-weight:900;color:rgba(255,224,0,.07);transform:rotate(-8deg)}\n.daynav{margin:20px 2px 13px!important}\n.iconbtn{background:linear-gradient(145deg,rgba(255,255,255,.08),rgba(0,39,118,.16))!important;border-color:rgba(22,140,255,.35)!important;box-shadow:0 8px 22px rgba(0,0,0,.28)!important}\n.todaybtn{background:linear-gradient(135deg,rgba(0,230,118,.18),rgba(0,156,59,.08))!important;border-color:rgba(0,230,118,.42)!important}\n.next-card{border-radius:23px!important;border:1px solid rgba(0,230,118,.34)!important;background:linear-gradient(115deg,rgba(0,230,118,.12),rgba(0,39,118,.13),rgba(255,224,0,.05))!important;box-shadow:0 18px 42px rgba(0,0,0,.35),inset 0 1px rgba(255,255,255,.05)!important}\n.next-card.now{box-shadow:0 0 0 1px rgba(0,230,118,.12),0 0 32px rgba(0,230,118,.12),0 18px 42px rgba(0,0,0,.35)!important}\n.next-time{font-size:27px!important;color:#fff!important}\n.next-label{color:var(--yellow)!important}\n.appointment{grid-template-columns:64px 1fr!important;min-height:112px!important}\n.time{font-weight:850!important;color:#a9b5ae!important;padding-top:22px!important}\n.event{position:relative!important;margin:7px 0!important;padding:16px 14px 14px!important;border-radius:23px!important;background:linear-gradient(145deg,rgba(9,24,17,.92),rgba(3,11,9,.88) 60%,rgba(0,39,118,.10))!important;border:1px solid rgba(255,255,255,.11)!important;border-left:4px solid var(--green2)!important;box-shadow:0 18px 48px rgba(0,0,0,.38),inset 0 1px rgba(255,255,255,.05)!important}\n.event:after{content:\"\";position:absolute;right:-1px;top:-1px;width:90px;height:70px;background:radial-gradient(circle at 80% 10%,rgba(0,230,118,.13),transparent 65%);pointer-events:none}\n.event.pending{border-left-color:var(--yellow)!important;box-shadow:0 18px 48px rgba(0,0,0,.4),-8px 0 32px rgba(255,224,0,.035),inset 0 1px rgba(255,255,255,.05)!important}\n.event.done{border-left-color:var(--green)!important}\n.event.cancelled{border-left-color:#ff453a!important}\n.event-person{align-items:center!important}\n.client-avatar,.avatar{background:radial-gradient(circle at 30% 20%,#0b5932,#06110b 68%,#020604)!important;border:2px solid rgba(255,224,0,.78)!important;box-shadow:0 0 0 3px rgba(0,230,118,.10),0 8px 22px rgba(0,0,0,.38)!important;color:#fff!important}\n.event-name{font-size:17px!important;font-weight:900!important}\n.event-service{color:#c6d0ca!important;font-size:13px!important}\n.event-phone{color:#9bc8ff!important;font-weight:700!important}\n.badge{border:1px solid rgba(255,224,0,.35)!important;background:rgba(255,224,0,.12)!important;box-shadow:0 0 14px rgba(255,224,0,.05)!important}\n.badge.done{border-color:rgba(0,230,118,.35)!important;background:rgba(0,230,118,.10)!important}\n.event-actions{gap:8px!important;margin-top:14px!important}\n.event-actions button{min-height:42px!important;border-radius:14px!important;font-weight:850!important;box-shadow:inset 0 1px rgba(255,255,255,.05)!important}\n.event-actions .edit-btn{background:linear-gradient(145deg,rgba(22,140,255,.18),rgba(22,140,255,.06))!important;border-color:rgba(22,140,255,.55)!important;color:#9bd0ff!important}\n.event-actions .done-btn{background:linear-gradient(145deg,rgba(0,230,118,.20),rgba(0,156,59,.07))!important;border-color:rgba(0,230,118,.62)!important}\n.event-actions .warning-btn{background:linear-gradient(145deg,rgba(255,224,0,.16),rgba(255,224,0,.05))!important;border-color:rgba(255,224,0,.55)!important;color:#ffe978!important}\n.event-actions .cancel-btn{background:linear-gradient(145deg,rgba(255,69,58,.15),rgba(255,69,58,.05))!important;border-color:rgba(255,69,58,.58)!important}\n.wa-wrap{position:relative!important;margin-top:11px!important}\n.wa-trigger{width:auto!important;min-width:126px!important;min-height:38px!important;padding:8px 13px!important;border-radius:999px!important;background:linear-gradient(135deg,rgba(0,230,118,.20),rgba(0,156,59,.07))!important;border:1px solid rgba(0,230,118,.65)!important;color:#eafff0!important;font-weight:900!important;box-shadow:0 7px 20px rgba(0,230,118,.10)!important}\n.wa-trigger:hover{box-shadow:0 0 20px rgba(0,230,118,.18)!important}\n.wa-menu{position:absolute!important;right:0!important;top:calc(100% + 9px)!important;width:min(310px,calc(100vw - 34px))!important;padding:12px!important;border-radius:22px!important;background:linear-gradient(155deg,#06150e,#03100b 55%,#04111b)!important;border:1px solid rgba(0,230,118,.45)!important;box-shadow:0 24px 70px rgba(0,0,0,.65),0 0 34px rgba(0,230,118,.10)!important;z-index:50!important}\n.wa-menu:before{content:\"\";position:absolute;right:34px;top:-7px;width:13px;height:13px;background:#06150e;border-left:1px solid rgba(0,230,118,.45);border-top:1px solid rgba(0,230,118,.45);transform:rotate(45deg)}\n.wa-menu-head{padding:6px 6px 11px!important;font-size:16px!important}\n.wa-option{display:flex!important;align-items:center!important;gap:12px!important;width:100%!important;text-align:left!important;padding:12px!important;margin-top:7px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.10)!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(0,230,118,.035))!important}\n.wa-option strong{display:block!important;font-size:13px!important}.wa-option small{display:block!important;color:#9aa8a0!important;margin-top:2px!important}.wa-opt-ico{width:38px!important;height:38px!important;border-radius:13px!important;display:grid!important;place-items:center!important;font-size:18px!important;background:rgba(0,230,118,.14)!important;color:#64ff9b!important}.wa-option.reminder .wa-opt-ico{background:rgba(22,140,255,.14)!important;color:#80c4ff!important}.wa-option.thanks .wa-opt-ico{background:rgba(155,108,255,.16)!important;color:#c3a7ff!important}\n.section-kicker{margin:-8px 3px 12px!important;color:#7deba0!important;font-weight:750!important}\n.search{height:48px!important;border-radius:16px!important;background:rgba(255,255,255,.045)!important;border:1px solid rgba(22,140,255,.35)!important;box-shadow:inset 0 1px rgba(255,255,255,.04)!important}\n.list-row{min-height:78px!important;background:linear-gradient(90deg,rgba(255,255,255,.025),rgba(0,230,118,.025))!important}\n.list-row:hover{background:rgba(0,230,118,.06)!important}\n.list-row .avatar{width:50px!important;height:50px!important;font-size:14px!important}\n.service-card,.stat,.chart{background:linear-gradient(145deg,rgba(8,23,17,.90),rgba(3,11,9,.88),rgba(0,39,118,.08))!important;border-color:rgba(0,230,118,.18)!important;box-shadow:0 18px 42px rgba(0,0,0,.35),inset 0 1px rgba(255,255,255,.04)!important}\n.service-card{min-height:72px!important}\n.service-price{color:#fff!important;font-size:16px!important}\n.mini-actions button{border-color:rgba(22,140,255,.35)!important;background:rgba(22,140,255,.08)!important}\n.stat b{font-size:25px!important}.stat small{font-weight:650!important}\n.nav{background:linear-gradient(180deg,rgba(2,8,6,.88),rgba(1,5,4,.98))!important;border-top:1px solid rgba(0,230,118,.28)!important;box-shadow:0 -18px 45px rgba(0,0,0,.55)!important}\n.nav-inner{gap:6px!important}.nav .tab{border:1px solid transparent!important;border-radius:18px!important}.nav .tab.active{background:linear-gradient(180deg,rgba(0,230,118,.19),rgba(0,230,118,.045))!important;border-color:rgba(0,230,118,.24)!important;box-shadow:0 0 24px rgba(0,230,118,.08),inset 0 1px rgba(255,255,255,.05)!important}.nav .tab.active:after{content:\"\";position:absolute}.nav .tab.active .ico{color:var(--yellow)!important;text-shadow:0 0 18px rgba(255,224,0,.35)!important}\n.fab{background:linear-gradient(145deg,#15ef73,#009c3b)!important;border:3px solid rgba(255,255,255,.15)!important;box-shadow:0 0 0 5px rgba(0,230,118,.06),0 16px 36px rgba(0,230,118,.22)!important;font-size:30px!important}\n.sheet{background:linear-gradient(155deg,#07170f,#03100b 58%,#06131d)!important;border:1px solid rgba(0,230,118,.35)!important;box-shadow:0 -24px 80px rgba(0,0,0,.72)!important}\n.primary,.save{background:linear-gradient(135deg,#17ed73,#009c3b 65%,#007f35)!important;border:1px solid rgba(0,230,118,.75)!important;box-shadow:0 12px 30px rgba(0,230,118,.18)!important;font-weight:900!important}\n.secondary{background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(22,140,255,.06))!important;border:1px solid rgba(22,140,255,.25)!important}\n.danger{border:1px solid rgba(255,69,58,.38)!important}\n@media(max-width:520px){h1{font-size:34px!important}.top:after{right:58px;font-size:18px}.event{padding:15px 12px 13px!important}.appointment{grid-template-columns:58px 1fr!important}.event-name{font-size:16px!important}.wa-trigger{min-width:116px!important}.wa-menu{right:-2px!important;width:min(300px,calc(100vw - 28px))!important}.event-actions button{min-height:40px!important;padding:8px 6px!important}.nav .tab{min-height:58px!important}}\n\n\n/* V3.2 — VISUAL SAZÓN / gestión */\n:root{--br-green:#00e676;--br-deep:#009c3b;--br-yellow:#ffdf00;--br-blue:#168cff}\nbody{background:radial-gradient(760px 520px at -8% -8%,rgba(0,230,118,.24),transparent 60%),radial-gradient(650px 500px at 110% 15%,rgba(22,140,255,.19),transparent 62%),radial-gradient(600px 440px at 50% 110%,rgba(255,223,0,.09),transparent 68%),linear-gradient(180deg,#010403,#06110c 54%,#020604)!important}\nbody:after{content:\"\";position:fixed;left:-15%;right:-15%;bottom:3%;height:180px;pointer-events:none;z-index:-1;background:linear-gradient(105deg,transparent,rgba(0,230,118,.12) 20%,rgba(255,223,0,.14) 50%,rgba(22,140,255,.10) 78%,transparent);clip-path:polygon(0 58%,12% 34%,26% 52%,41% 18%,57% 45%,73% 12%,88% 46%,100% 28%,100% 74%,87% 64%,70% 88%,54% 62%,39% 93%,23% 70%,8% 86%,0 75%);filter:blur(9px)}\n.top{padding-bottom:16px!important;border-bottom:0!important;position:relative}.top:after{content:\"\"!important;position:absolute;left:0;right:0;bottom:-2px;height:4px;background:linear-gradient(90deg,#00b94f,#00e676 30%,#ffdf00 52%,#168cff 78%,transparent);box-shadow:0 0 20px #00e67655!important}.brandLogo{max-width:300px!important;max-height:64px!important;filter:drop-shadow(0 8px 20px #000c)!important}.bell{background:radial-gradient(circle at 35% 25%,rgba(0,230,118,.20),rgba(22,140,255,.08) 65%,rgba(255,255,255,.03))!important;border:2px solid #00e67699!important;box-shadow:0 0 0 4px #00e67612,0 0 26px #00e67620,0 10px 30px #0009!important}\n.hero{background:linear-gradient(135deg,rgba(0,230,118,.15),rgba(0,39,118,.13) 52%,rgba(255,223,0,.08))!important;border-color:#00e6763d!important;box-shadow:0 22px 65px #0009,inset 0 1px #ffffff0d!important}.metric{background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(0,230,118,.035))!important;border-color:#00e67638!important;box-shadow:inset 0 1px #ffffff0b,0 10px 28px #0005!important}.metric b{font-size:26px!important}.next-card{background:linear-gradient(105deg,rgba(0,230,118,.16),rgba(20,86,217,.10) 68%,rgba(255,223,0,.05))!important;border-color:#00e6764a!important;box-shadow:0 14px 38px #0007!important}\n.event{background:linear-gradient(145deg,rgba(8,25,18,.96),rgba(3,11,8,.92))!important;border-color:#ffffff16!important;box-shadow:0 18px 48px #0009,inset 0 1px #ffffff09!important;border-left-width:5px!important}.event.pending{border-left-color:#ffdf00!important;box-shadow:0 18px 48px #0009,0 0 0 1px #ffdf0010!important}.event.done{border-left-color:#00e676!important}.client-avatar{background:radial-gradient(circle at 32% 24%,#0d5630,#06100c 70%)!important;border:2px solid #ffdf00!important;box-shadow:0 0 0 3px #00e67614,0 8px 22px #0009!important}.wa-trigger{background:linear-gradient(135deg,rgba(0,230,118,.22),rgba(0,156,59,.08))!important;border-color:#00e676aa!important;box-shadow:0 8px 22px #0007,0 0 18px #00e67610!important}.wa-menu{background:linear-gradient(145deg,rgba(3,18,12,.98),rgba(2,8,6,.98))!important;border-color:#168cff88!important;box-shadow:0 28px 80px #000c,0 0 32px #168cff12!important}.wa-option{background:linear-gradient(145deg,rgba(255,255,255,.05),rgba(255,255,255,.02))!important}.event-actions button{min-height:44px!important;box-shadow:inset 0 1px #ffffff09!important}.event-actions .done-btn{box-shadow:0 0 18px #00e67610!important}.nav{background:rgba(2,9,6,.95)!important;border-top:1px solid #00e67635!important;box-shadow:0 -18px 45px #000b!important}.nav .tab.active{background:linear-gradient(180deg,rgba(0,230,118,.20),rgba(0,230,118,.045))!important;box-shadow:inset 0 0 0 1px #00e67635,0 0 25px #00e67610!important}.nav .tab.active .ico{color:#ffdf00!important;text-shadow:0 0 16px #ffdf0055!important}.fab{background:linear-gradient(145deg,#00e676,#009c3b)!important;border-color:#ffffff33!important;box-shadow:0 12px 35px #00e67635,0 0 24px #00e67618!important}\n.search{background:linear-gradient(145deg,rgba(255,255,255,.06),rgba(22,140,255,.04))!important;border-color:#168cff35!important}.service-card,.stat,.chart{background:linear-gradient(145deg,rgba(9,23,17,.92),rgba(3,11,8,.88))!important;border-color:#ffffff14!important;box-shadow:0 16px 44px #0008,inset 0 1px #ffffff08!important}.sheet{background:linear-gradient(160deg,#0a1a12,#050e0a 55%,#06110d)!important;border-color:#00e67635!important}.save,.primary{background:linear-gradient(100deg,#00e676,#00b94f 55%,#009c3b)!important;border-color:#8dffb2!important;box-shadow:0 11px 30px #00e6762c!important}\n\n/* BARBERFLOWBR V3.3 — FINAL VISUAL LAYER (NO ARCHITECTURE CHANGES) */\n:root{--bf-green:#00e676;--bf-green-deep:#009c3b;--bf-yellow:#ffe000;--bf-blue:#168cff;--bf-cyan:#00d9ff;--bf-bg:#020604;--bf-panel:rgba(4,17,12,.86)}\nhtml,body{background:#020604!important}\nbody{font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif!important;background:\nradial-gradient(520px 420px at -8% 4%,rgba(0,230,118,.20),transparent 66%),\nradial-gradient(500px 400px at 108% 15%,rgba(22,140,255,.18),transparent 67%),\nradial-gradient(420px 380px at 50% 94%,rgba(255,224,0,.10),transparent 70%),\nlinear-gradient(155deg,#010302 0%,#06130c 38%,#020806 70%,#030506 100%)!important;position:relative;overflow-x:hidden}\nbody:after{content:\"\";position:fixed;inset:-15%;z-index:-1;pointer-events:none;background:\nlinear-gradient(118deg,transparent 17%,rgba(0,230,118,.065) 27%,transparent 36%),\nlinear-gradient(138deg,transparent 43%,rgba(255,224,0,.045) 51%,transparent 58%),\nlinear-gradient(112deg,transparent 68%,rgba(22,140,255,.055) 75%,transparent 83%);transform:rotate(-7deg) scale(1.12);filter:blur(7px)}\n.app{padding-bottom:96px!important}.top{max-width:860px!important;padding:calc(12px + env(safe-area-inset-top)) 18px 15px!important;position:relative!important}.top:before{content:\"\";position:absolute;inset:0 -20px -1px;background:linear-gradient(120deg,rgba(0,230,118,.10),transparent 38%,rgba(22,140,255,.08) 70%,rgba(255,224,0,.06));z-index:-1}.top:after{content:\"\";position:absolute;left:18px;right:18px;bottom:0;height:2px;background:linear-gradient(90deg,#00e676 0%,#ffe000 42%,#168cff 72%,transparent 100%);box-shadow:0 0 22px rgba(0,230,118,.35)}\n.brand{min-height:60px!important;display:flex!important;align-items:center!important}.brandLogo{max-width:300px!important;max-height:60px!important;width:auto!important;height:auto!important;object-fit:contain!important;filter:drop-shadow(0 7px 20px rgba(0,230,118,.13)) drop-shadow(0 3px 8px rgba(0,0,0,.75))!important}.subtitle{margin-top:4px!important;font-size:12px!important;color:#aab9b1!important;letter-spacing:.04em!important}\n.bell{width:46px!important;height:46px!important;border-radius:50%!important;background:radial-gradient(circle at 35% 25%,rgba(0,230,118,.18),rgba(3,20,13,.94) 62%)!important;border:1.5px solid rgba(255,224,0,.75)!important;box-shadow:0 0 0 3px rgba(0,230,118,.07),0 8px 25px rgba(0,0,0,.55),0 0 18px rgba(0,230,118,.10)!important;display:grid!important;place-items:center!important;padding:0!important}.bellSvg{width:21px;height:21px;fill:none;stroke:#f4fff8;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.bell .dot,.bell .badge{right:1px!important;top:1px!important}\n.content{max-width:860px!important;padding:10px 16px 32px!important}.view.active{animation:bfIn .42s cubic-bezier(.2,.8,.2,1) both!important}@keyframes bfIn{from{opacity:0;transform:translateY(12px) scale(.995)}to{opacity:1;transform:none}}\nh1{font-size:38px!important;font-weight:950!important;letter-spacing:-2px!important;margin:16px 2px 7px!important;text-shadow:0 5px 28px rgba(0,230,118,.08)}\n.hero{padding:0!important;background:linear-gradient(135deg,rgba(0,230,118,.13),rgba(4,20,13,.86) 42%,rgba(8,18,29,.88))!important;border:1px solid rgba(0,230,118,.24)!important;border-radius:28px!important;box-shadow:0 24px 65px rgba(0,0,0,.48),inset 0 1px rgba(255,255,255,.06),0 0 38px rgba(0,230,118,.06)!important;overflow:hidden!important;position:relative}.hero:before{content:\"\";position:absolute;right:-70px;top:-110px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(255,224,0,.20),rgba(0,230,118,.08) 36%,transparent 70%);filter:blur(5px)}.hero:after{content:\"\";position:absolute;left:-10%;bottom:-45%;width:70%;height:100%;background:linear-gradient(115deg,transparent 20%,rgba(0,230,118,.07) 40%,rgba(22,140,255,.06) 58%,transparent 75%);transform:rotate(-8deg)}.hero .date{padding:19px 20px 0;font-weight:700;color:#d7e7df!important;position:relative;z-index:1}.metrics{gap:12px!important;padding:14px 14px 16px!important;margin-top:0!important}.metric{min-height:88px!important;padding:15px 17px!important;border-radius:20px!important;background:linear-gradient(145deg,rgba(2,12,8,.78),rgba(7,24,16,.56))!important;border:1px solid rgba(0,230,118,.22)!important;box-shadow:inset 0 1px rgba(255,255,255,.05),0 10px 30px rgba(0,0,0,.25)!important;position:relative;overflow:hidden}.metric:first-child:after,.metric:nth-child(2):after{position:absolute;right:13px;top:9px;font-size:31px;opacity:.16;filter:drop-shadow(0 0 10px currentColor)}.metric:first-child:after{content:\"✂\";color:#00e676}.metric:nth-child(2):after{content:\"$\";color:#ffe000}.metric b{font-size:28px!important;font-weight:950!important}.metric span{font-size:13px!important;color:#9fb0a7!important}\n.daynav{margin:19px 2px 13px!important;padding:0 3px!important}.daynav-center{gap:10px!important}.daynav-center strong{font-size:20px!important}.iconbtn{width:42px!important;height:42px!important;background:rgba(5,24,16,.78)!important;border:1px solid rgba(0,230,118,.25)!important;box-shadow:0 8px 20px rgba(0,0,0,.25)!important}.todaybtn{background:rgba(0,230,118,.12)!important;border-color:rgba(0,230,118,.35)!important;color:#7dffad!important}\n.timeline{padding-top:2px!important}.appointment{grid-template-columns:66px minmax(0,1fr)!important;min-height:116px!important}.time{padding:22px 10px 0 0!important;font-size:18px!important;font-weight:900!important;color:#d9e9e1!important;text-shadow:0 0 14px rgba(0,230,118,.12)}\n.event{margin:7px 0!important;padding:15px 15px 14px!important;border-radius:23px!important;background:linear-gradient(145deg,rgba(6,24,16,.94),rgba(3,11,8,.90) 58%,rgba(5,15,22,.90))!important;border:1px solid rgba(0,230,118,.18)!important;border-left:5px solid var(--bf-green)!important;box-shadow:0 20px 48px rgba(0,0,0,.50),inset 0 1px rgba(255,255,255,.045)!important;position:relative;overflow:visible!important}.event:after{content:\"\";position:absolute;right:-1px;top:0;width:42%;height:2px;background:linear-gradient(90deg,transparent,#00e676,#ffe000);opacity:.65;border-radius:9px}.event.pending{border-left-color:#ffe000!important;box-shadow:0 20px 48px rgba(0,0,0,.50),0 0 0 1px rgba(255,224,0,.08),inset 0 1px rgba(255,255,255,.045)!important}.event.done{border-left-color:#00e676!important;opacity:.92!important}.event.cancelled{border-left-color:#ff4c4c!important}.event-person{align-items:flex-start!important;gap:13px!important}.client-avatar{width:62px!important;height:62px!important;min-width:62px!important;min-height:62px!important;border-radius:50%!important;display:grid!important;place-items:center!important;align-items:center!important;justify-items:center!important;padding:0!important;line-height:1!important;text-align:center!important;font-size:17px!important;font-weight:950!important;letter-spacing:.02em!important;color:#fff!important;background:radial-gradient(circle at 32% 23%,#147744 0%,#062217 42%,#020806 78%)!important;border:2px solid #ffe000!important;box-shadow:0 0 0 4px rgba(0,230,118,.08),0 8px 24px rgba(0,0,0,.55),inset 0 0 20px rgba(0,230,118,.10)!important;flex:none!important}.event-body{min-width:0!important;flex:1!important}.event-head{align-items:flex-start!important}.event-name{font-size:17px!important;font-weight:900!important;line-height:1.15!important}.event-price{font-size:18px!important;font-weight:950!important;color:#f7fff9!important}.badge{display:inline-flex!important;align-items:center!important;vertical-align:middle!important;margin:3px 0 0 6px!important;padding:4px 8px!important;border-radius:999px!important;font-size:10px!important;font-weight:900!important;letter-spacing:.02em!important}.event-service{font-size:13px!important;color:#aebdb5!important;margin-top:7px!important}.event-phone{display:block!important;color:#c4d4cc!important;margin-top:7px!important;font-size:12px!important}.wa-wrap{margin-top:10px!important;position:relative!important;display:inline-block!important}.wa-trigger{padding:9px 13px!important;border-radius:999px!important;background:linear-gradient(135deg,rgba(0,230,118,.20),rgba(0,156,59,.08))!important;border:1px solid rgba(0,230,118,.65)!important;color:#73ffad!important;font-weight:900!important;box-shadow:0 8px 22px rgba(0,0,0,.28),0 0 18px rgba(0,230,118,.08)!important}.wa-arrow{font-size:18px!important;margin-left:4px}.wa-menu{position:absolute!important;z-index:50!important;left:0!important;top:calc(100% + 9px)!important;width:min(320px,calc(100vw - 40px))!important;padding:10px!important;border-radius:20px!important;background:linear-gradient(145deg,rgba(3,18,12,.99),rgba(2,7,6,.99))!important;border:1px solid rgba(22,140,255,.55)!important;box-shadow:0 28px 80px rgba(0,0,0,.75),0 0 35px rgba(22,140,255,.10)!important;display:none!important}.wa-menu.show{display:block!important;animation:bfPop .18s ease both!important}@keyframes bfPop{from{opacity:0;transform:translateY(-5px) scale(.98)}to{opacity:1;transform:none}}.wa-menu-head{display:flex!important;justify-content:space-between!important;align-items:center!important;padding:4px 5px 9px!important;font-size:16px!important}.wa-close{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.06)!important;color:#d9e6df!important}.wa-option{width:100%!important;display:flex!important;align-items:center!important;gap:11px!important;text-align:left!important;padding:12px!important;margin:5px 0!important;border-radius:15px!important;border:1px solid rgba(255,255,255,.10)!important;color:#fff!important}.wa-option strong{display:block!important;font-size:13px!important}.wa-option small{display:block!important;color:#a8b9b0!important;font-size:10px!important;margin-top:2px!important}.wa-opt-ico{width:36px!important;height:36px!important;border-radius:12px!important;display:grid!important;place-items:center!important;background:rgba(0,230,118,.13)!important;color:#76ffae!important;font-size:17px!important;flex:none!important}.wa-option.reminder .wa-opt-ico{background:rgba(22,140,255,.14)!important;color:#74baff!important}.wa-option.thanks .wa-opt-ico{background:rgba(173,92,255,.14)!important;color:#d4a0ff!important}.event-actions{display:grid!important;grid-template-columns:1fr 1fr!important;gap:9px!important;margin-top:13px!important}.event-actions button{min-height:44px!important;border-radius:15px!important;font-size:12px!important;font-weight:900!important;background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:inset 0 1px rgba(255,255,255,.05),0 7px 20px rgba(0,0,0,.18)!important}.event-actions .edit-btn{color:#65b9ff!important;border-color:rgba(22,140,255,.48)!important;background:rgba(22,140,255,.08)!important}.event-actions .done-btn{color:#69ff9f!important;border-color:rgba(0,230,118,.50)!important;background:rgba(0,230,118,.08)!important}.event-actions .warning-btn{color:#ffe36a!important;border-color:rgba(255,224,0,.50)!important;background:rgba(255,224,0,.07)!important}.event-actions .cancel-btn{color:#ff817f!important;border-color:rgba(255,69,58,.45)!important;background:rgba(255,69,58,.07)!important}\n.nav{background:linear-gradient(180deg,rgba(2,10,7,.92),rgba(1,5,4,.98))!important;border-top:1px solid rgba(0,230,118,.25)!important;box-shadow:0 -20px 50px rgba(0,0,0,.75)!important;padding:8px 8px calc(8px + env(safe-area-inset-bottom))!important}.nav-inner{max-width:860px!important}.nav .tab{min-height:58px!important;border-radius:18px!important;font-weight:800!important;color:#8e9d95!important}.nav .tab.active{color:#fff!important;background:linear-gradient(180deg,rgba(0,230,118,.20),rgba(0,230,118,.04))!important;box-shadow:inset 0 0 0 1px rgba(0,230,118,.35),0 0 24px rgba(0,230,118,.08)!important}.nav .tab.active .ico{color:#ffe000!important;text-shadow:0 0 15px rgba(255,224,0,.45)!important}.nav .ico{font-size:22px!important}.fab{width:56px!important;height:56px!important;border-radius:18px!important;right:18px!important;bottom:88px!important;background:linear-gradient(145deg,#00e676,#009c3b)!important;color:#021008!important;font-size:30px!important;font-weight:500!important;border:1px solid rgba(255,255,255,.28)!important;box-shadow:0 15px 35px rgba(0,0,0,.55),0 0 25px rgba(0,230,118,.25)!important}\n.section-kicker{display:flex!important;justify-content:space-between!important;align-items:center!important;gap:10px!important;margin:0 3px 11px!important;color:#b4c6bd!important}.search{height:50px!important;border-radius:17px!important;background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(22,140,255,.05))!important;border:1px solid rgba(22,140,255,.25)!important}.list-row{padding:15px!important;background:linear-gradient(145deg,rgba(7,24,16,.88),rgba(3,10,8,.84))!important}.avatar{width:50px!important;height:50px!important;display:grid!important;place-items:center!important;text-align:center!important;line-height:1!important;border:2px solid rgba(255,224,0,.70)!important;background:radial-gradient(circle at 30% 20%,#126f3a,#06120c 72%)!important;box-shadow:0 0 0 3px rgba(0,230,118,.08),0 8px 22px rgba(0,0,0,.4)!important}\n.sheet{border-radius:28px 28px 0 0!important;background:linear-gradient(155deg,#0a2014,#04100b 55%,#06121b)!important;border:1px solid rgba(0,230,118,.28)!important;box-shadow:0 -25px 80px rgba(0,0,0,.8)!important}.save,.primary{background:linear-gradient(100deg,#00e676,#00b94f 56%,#009c3b)!important;color:#021008!important;border-color:#9affbd!important;box-shadow:0 12px 32px rgba(0,230,118,.25)!important}\n.empty{padding:30px 18px!important;border-radius:22px!important;background:linear-gradient(145deg,rgba(5,20,13,.82),rgba(3,9,7,.75))!important;border:1px dashed rgba(0,230,118,.22)!important;text-align:center!important}.muted{color:#9eb0a7!important}\n@media(max-width:560px){.top{padding-left:14px!important;padding-right:14px!important}.brandLogo{max-width:245px!important;max-height:54px!important}.subtitle{font-size:11px!important}.content{padding-left:12px!important;padding-right:12px!important}.appointment{grid-template-columns:58px minmax(0,1fr)!important}.time{font-size:16px!important;padding-right:8px!important}.client-avatar{width:56px!important;height:56px!important;min-width:56px!important;min-height:56px!important;font-size:15px!important}.event{padding:14px 12px 13px!important}.event-name{font-size:16px!important}.event-price{font-size:16px!important}.event-actions{gap:7px!important}.event-actions button{min-height:42px!important;font-size:11px!important}.wa-menu{left:-2px!important}.nav .tab{font-size:10px!important}.nav .ico{font-size:20px!important}}\n\n/* BARBERFLOWBR V4 — GESTIÓN MATCHES RESERVAR */\n:root{--bf-bg:#020604;--bf-panel:#07130d;--bf-green:#00e65b;--bf-green2:#00b84a;--bf-yellow:#ffdf00;--bf-blue:#1677ff;--bf-cyan:#18d7ff;--bf-white:#f8fbfa;--bf-muted:#a7b4ad;--bf-line:rgba(255,255,255,.12);--bf-shadow:0 20px 60px rgba(0,0,0,.55)}\nhtml,body{background:#020604!important;color:var(--bf-white)!important;font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif!important}body{background:radial-gradient(900px 500px at -10% -5%,rgba(0,230,91,.18),transparent 58%),radial-gradient(750px 500px at 110% 5%,rgba(22,119,255,.15),transparent 58%),linear-gradient(160deg,#010302,#04110a 52%,#010403)!important}\nbody:before{content:\"\";position:fixed;inset:-20%;z-index:-1;pointer-events:none;background:linear-gradient(132deg,transparent 18%,rgba(0,230,91,.09) 29%,transparent 39%,rgba(255,223,0,.075) 51%,transparent 61%,rgba(22,119,255,.075) 74%,transparent 84%);filter:blur(12px);transform:rotate(-7deg)}\n.app{padding-bottom:92px!important}.top{padding:calc(10px + env(safe-area-inset-top)) 16px 16px!important;max-width:820px!important;position:relative!important;border-bottom:1px solid rgba(0,230,91,.28)!important}.top:after{content:\"\";position:absolute;left:16px;right:16px;bottom:-2px;height:3px;background:linear-gradient(90deg,var(--bf-green),var(--bf-yellow) 45%,var(--bf-blue) 76%,transparent);box-shadow:0 0 18px rgba(0,230,91,.35)}\n.topline{align-items:center!important}.brand{min-height:64px!important}.brandLogo{max-width:300px!important;max-height:66px!important;filter:drop-shadow(0 7px 20px rgba(0,0,0,.62))!important}.subtitle{font-size:12px!important;color:#b7c3bd!important;margin-top:3px!important}.bell{width:46px!important;height:46px!important;border-radius:50%!important;border:1px solid rgba(0,230,91,.5)!important;background:rgba(3,12,8,.84)!important;box-shadow:0 0 0 4px rgba(0,230,91,.05),0 8px 22px rgba(0,0,0,.45)!important}\n.content{max-width:820px!important;padding:16px 16px 28px!important}.view{animation:fadeUp .28s ease both}.view h1{font-size:39px!important;letter-spacing:-1.8px!important;margin:10px 2px 5px!important;font-weight:950!important}.hero.card{padding:17px!important;border-radius:25px!important;background:linear-gradient(145deg,rgba(6,25,15,.96),rgba(2,10,7,.95))!important;border-color:rgba(0,230,91,.30)!important;box-shadow:var(--bf-shadow),inset 0 1px rgba(255,255,255,.04)!important}.date{font-size:14px!important;color:#b5c1bb!important}.metrics{gap:10px!important;margin-top:15px!important}.metric{padding:16px!important;border-radius:19px!important;background:linear-gradient(145deg,rgba(0,230,91,.08),rgba(255,255,255,.025))!important;border:1px solid rgba(0,230,91,.35)!important;box-shadow:inset 0 1px rgba(255,255,255,.04)!important}.metric:first-child{border-color:rgba(255,223,0,.38)!important}.metric b{font-size:29px!important;font-weight:950!important}.metric span{font-size:12px!important;color:#aab8b1!important}\n.daynav{margin:17px 2px!important}.daynav-center{gap:8px!important}.daynav-center strong{font-size:18px!important}.iconbtn{width:42px!important;height:42px!important;border-radius:14px!important;background:rgba(255,255,255,.05)!important;border-color:rgba(22,119,255,.45)!important;color:#dff!important}.todaybtn{border-color:rgba(0,230,91,.45)!important;background:rgba(0,230,91,.10)!important;color:#7dffa7!important}\n.next-card{padding:15px!important;border-radius:20px!important;background:linear-gradient(120deg,rgba(0,230,91,.12),rgba(22,119,255,.08),rgba(255,223,0,.04))!important;border:1px solid rgba(0,230,91,.32)!important;box-shadow:0 12px 30px rgba(0,0,0,.32)!important}.next-time{font-size:25px!important;font-weight:950!important;color:#fff!important}.next-label{color:var(--bf-yellow)!important}.next-main b{font-size:15px!important}.next-main small{color:#aebbb4!important}\n.timeline{margin-top:8px!important}.appointment{grid-template-columns:68px 1fr!important;min-height:0!important}.time{font-size:28px!important;font-weight:950!important;color:#f7faf8!important;padding:23px 10px 0 0!important;text-align:right!important}.event{margin:8px 0!important;padding:15px!important;border-radius:23px!important;background:linear-gradient(145deg,rgba(7,27,17,.96),rgba(2,11,7,.95))!important;border:1px solid rgba(0,230,91,.23)!important;border-left:4px solid var(--bf-green)!important;box-shadow:0 18px 45px rgba(0,0,0,.45),inset 0 1px rgba(255,255,255,.04)!important;overflow:visible!important}.event.pending{border-left-color:var(--bf-yellow)!important;box-shadow:0 18px 45px rgba(0,0,0,.45),0 0 20px rgba(255,223,0,.05)!important}.event.done{border-left-color:var(--bf-green)!important;opacity:1!important}.event.cancelled{border-left-color:#ff453a!important}.event.noshow{border-left-color:#8b918d!important}.event-person{display:flex!important;gap:13px!important;align-items:flex-start!important}.client-avatar{width:62px!important;height:62px!important;min-width:62px!important;border-radius:50%!important;display:grid!important;place-items:center!important;text-align:center!important;line-height:1!important;font-size:18px!important;font-weight:950!important;color:#fff!important;background:radial-gradient(circle at 35% 30%,rgba(0,230,91,.32),rgba(3,17,10,.96) 70%)!important;border:2px solid var(--bf-yellow)!important;box-shadow:0 0 0 4px rgba(255,223,0,.045),0 0 24px rgba(0,230,91,.12)!important;flex:none!important}.event.done .client-avatar{border-color:var(--bf-green)!important}.event-body{min-width:0!important;flex:1!important}.event-head{align-items:flex-start!important}.event-name{font-size:19px!important;font-weight:900!important;line-height:1.15!important;display:block!important}.event-price{font-size:18px!important;font-weight:950!important;color:#fff!important}.badge{display:inline-flex!important;align-items:center!important;vertical-align:middle!important;font-size:10px!important;font-weight:900!important;border-radius:99px!important;padding:5px 9px!important;margin:6px 0 0 0!important;background:rgba(255,223,0,.12)!important;border:1px solid rgba(255,223,0,.35)!important;color:var(--bf-yellow)!important}.badge.done{background:rgba(0,230,91,.10)!important;border-color:rgba(0,230,91,.35)!important;color:#69f69a!important}.badge.cancelled{background:rgba(255,69,58,.10)!important;border-color:rgba(255,69,58,.32)!important;color:#ff8b83!important}.badge.noshow{background:rgba(255,255,255,.06)!important;color:#cbd2ce!important}\n.event-service{font-size:14px!important;color:#b4c0ba!important;margin-top:8px!important;display:flex!important;align-items:center!important;gap:7px!important}.service-ico{color:#dce6e1!important;font-size:17px!important;line-height:1!important}.dotsep{color:#718078!important}.event-phone{display:flex!important;align-items:center!important;gap:7px!important;color:#9eada5!important;font-size:13px!important;margin-top:7px!important}.phone-ico{color:#a9b6b0!important;font-size:14px!important}.wa-wrap{position:relative!important;margin-top:10px!important;display:inline-block!important}.wa-trigger{padding:10px 14px!important;border-radius:999px!important;background:linear-gradient(135deg,rgba(0,230,91,.16),rgba(0,184,74,.08))!important;border:1px solid rgba(0,230,91,.75)!important;color:#78f6a0!important;font-weight:900!important;font-size:13px!important;box-shadow:0 8px 22px rgba(0,230,91,.09)!important}.wa-arrow{font-size:18px!important;line-height:0!important;vertical-align:-1px}.wa-menu{position:absolute!important;right:0!important;bottom:calc(100% + 10px)!important;width:min(330px,calc(100vw - 42px))!important;background:rgba(4,13,9,.98)!important;border:1px solid rgba(0,230,91,.42)!important;border-radius:22px!important;padding:10px!important;box-shadow:0 25px 70px #000c,0 0 28px rgba(0,230,91,.09)!important;backdrop-filter:blur(18px)!important;z-index:50!important;display:none!important}.wa-menu.show{display:block!important}.wa-menu-head{display:flex!important;align-items:center!important;justify-content:space-between!important;padding:7px 6px 10px!important;font-size:16px!important}.wa-close{width:34px!important;height:34px!important;border-radius:50%!important;background:rgba(255,255,255,.06)!important;color:#d9e2de!important;font-size:24px!important}.wa-option{width:100%!important;display:flex!important;gap:11px!important;align-items:center!important;text-align:left!important;padding:12px!important;border-radius:16px!important;margin-top:7px!important;background:rgba(255,255,255,.04)!important;border:1px solid rgba(255,255,255,.09)!important}.wa-option.confirm{border-color:rgba(0,230,91,.45)!important;background:rgba(0,230,91,.08)!important}.wa-option.reminder{border-color:rgba(22,119,255,.45)!important;background:rgba(22,119,255,.08)!important}.wa-option.thanks{border-color:rgba(183,78,255,.42)!important;background:rgba(183,78,255,.08)!important}.wa-opt-ico{width:38px!important;height:38px!important;border-radius:50%!important;display:grid!important;place-items:center!important;font-size:19px!important;background:rgba(255,255,255,.09)!important}.wa-option strong{display:block!important;font-size:13px!important}.wa-option small{display:block!important;color:#9eaca5!important;font-size:10px!important;margin-top:2px!important}.event-actions{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin-top:13px!important}.event-actions button{min-height:43px!important;border-radius:13px!important;font-size:12px!important;font-weight:900!important;background:rgba(255,255,255,.04)!important;border:1px solid rgba(255,255,255,.12)!important}.event-actions .edit-btn{color:#74bfff!important;border-color:rgba(22,119,255,.65)!important;background:rgba(22,119,255,.09)!important}.event-actions .done-btn{color:#6df39b!important;border-color:rgba(0,230,91,.62)!important;background:rgba(0,230,91,.09)!important}.event-actions .warning-btn{color:#ffe56c!important;border-color:rgba(255,223,0,.65)!important;background:rgba(255,223,0,.07)!important}.event-actions .cancel-btn{color:#ff8580!important;border-color:rgba(255,69,58,.65)!important;background:rgba(255,69,58,.07)!important}\n.empty{background:linear-gradient(145deg,rgba(7,25,16,.95),rgba(2,10,7,.94))!important;border-color:rgba(0,230,91,.2)!important;border-radius:22px!important}.search{background:rgba(255,255,255,.055)!important;border-color:rgba(255,255,255,.12)!important;border-radius:15px!important}.list-row{background:transparent!important;padding:16px!important}.avatar{width:50px!important;height:50px!important;border:1px solid rgba(0,230,91,.42)!important;background:radial-gradient(circle,rgba(0,230,91,.18),rgba(3,17,10,.96))!important}.service-card,.stat{background:linear-gradient(145deg,rgba(7,25,16,.95),rgba(2,10,7,.94))!important;border-color:rgba(255,255,255,.10)!important;border-radius:20px!important}.chart{background:linear-gradient(145deg,rgba(7,25,16,.95),rgba(2,10,7,.94))!important;border-radius:22px!important}.bar-wrap .bar{background:linear-gradient(180deg,var(--bf-blue),var(--bf-green),var(--bf-yellow))!important}.nav{background:rgba(2,7,4,.93)!important;border-top:1px solid rgba(0,230,91,.24)!important;box-shadow:0 -12px 35px rgba(0,0,0,.55)!important;padding:8px 10px calc(8px + env(safe-area-inset-bottom))!important}.nav-inner{max-width:820px!important}.tab{color:#87948e!important;font-weight:650!important;min-height:48px!important}.tab .ico{font-size:23px!important}.tab.active{color:#fff!important}.tab.active .ico{color:var(--bf-yellow)!important;text-shadow:0 0 18px rgba(255,223,0,.4)!important}.tab.active:after{content:\"\";display:block;width:34px;height:3px;border-radius:99px;background:linear-gradient(90deg,var(--bf-yellow),var(--bf-green));box-shadow:0 0 12px rgba(0,230,91,.35);margin-top:3px}.fab{width:58px!important;height:58px!important;right:19px!important;bottom:93px!important;border-radius:19px!important;background:linear-gradient(145deg,#13e86a,#009c3b)!important;border:1px solid rgba(255,223,0,.45)!important;color:#021006!important;font-weight:950!important;box-shadow:0 12px 32px rgba(0,230,91,.25),0 0 0 5px rgba(0,230,91,.05)!important}.sheet{background:rgba(4,13,9,.98)!important;border-color:rgba(0,230,91,.25)!important;border-radius:28px 28px 0 0!important}.save{background:linear-gradient(135deg,#12e968,#009c3b)!important;border:1px solid rgba(0,230,91,.7)!important;color:#fff!important;font-weight:900!important}.actions{display:flex!important;gap:8px!important}.actions>*{flex:1!important}.muted{color:#a5b2ab!important}\n@media(max-width:430px){.content{padding-left:12px!important;padding-right:12px!important}.brandLogo{max-width:280px!important;max-height:62px!important}.appointment{grid-template-columns:60px 1fr!important}.time{font-size:24px!important;padding-right:8px!important}.event{padding:13px!important}.client-avatar{width:56px!important;height:56px!important;min-width:56px!important;font-size:16px!important}.event-person{gap:10px!important}.event-name{font-size:17px!important}.event-price{font-size:16px!important}.wa-menu{width:min(320px,calc(100vw - 34px))!important}}\n\n/* FINAL VISUAL FIXES — Gestión */\n.topline{display:flex!important;justify-content:space-between!important;align-items:center!important;gap:12px!important}\n.brand{flex:1!important;min-width:0!important}.brandLogo{max-width:290px!important;width:auto!important;height:auto!important;object-fit:contain!important}\n.bell{flex:0 0 44px!important;display:grid!important;place-items:center!important}\n.content{padding-top:18px!important}\n.view h1{margin-bottom:7px!important}\n.hero.card{border-color:rgba(0,230,91,.38)!important;position:relative!important;overflow:hidden!important}\n.hero.card:before{content:\"\";position:absolute;inset:0;pointer-events:none;background:linear-gradient(125deg,rgba(0,230,91,.10),transparent 35%,rgba(22,119,255,.06) 72%,rgba(255,223,0,.07));}\n.hero.card>*{position:relative!important;z-index:1!important}\n.metrics .metric{min-height:78px!important;display:flex!important;flex-direction:column!important;justify-content:center!important}\n.timeline{padding-bottom:12px!important}\n.appointment{grid-template-columns:72px minmax(0,1fr)!important;align-items:start!important}\n.time{padding-top:27px!important;font-size:25px!important;letter-spacing:-.7px!important}\n.event{position:relative!important;display:block!important;overflow:visible!important;padding:16px!important;margin:7px 0 10px!important;min-width:0!important}\n.event-person{display:grid!important;grid-template-columns:62px minmax(0,1fr)!important;align-items:start!important;gap:12px!important;width:100%!important;min-height:0!important;padding-bottom:0!important}\n.client-avatar{width:62px!important;height:62px!important;min-width:62px!important;max-width:62px!important;display:grid!important;place-items:center!important;text-align:center!important;line-height:1!important;font-size:18px!important;font-weight:950!important;padding:0!important;margin:0!important}\n.event-body{min-width:0!important;width:100%!important}\n.event-head{display:flex!important;align-items:flex-start!important;justify-content:space-between!important;gap:8px!important}\n.event-name{min-width:0!important;overflow:visible!important}.event-price{flex:none!important}\n.event-service{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}\n.event-phone{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}\n.wa-wrap{position:relative!important;display:inline-block!important;margin-top:10px!important;z-index:8!important}\n.wa-trigger{white-space:nowrap!important}\n.event-actions{position:static!important;z-index:3!important;clear:none!important;display:grid!important;grid-template-columns:1fr 1fr!important;width:100%!important;margin:24px 0 0!important;padding:0!important;transform:none!important}\n.event-actions button{min-width:0!important}\n.wa-menu{bottom:calc(100% + 12px)!important;right:0!important;max-width:calc(100vw - 38px)!important}\n/* prevent any accidental visual collision */\n.event-actions,.event-actions *{box-sizing:border-box!important}\n@media(max-width:430px){.appointment{grid-template-columns:66px minmax(0,1fr)!important}.time{font-size:23px!important;padding-right:8px!important}.event{padding:14px!important}.event-person{grid-template-columns:58px minmax(0,1fr)!important;gap:10px!important;min-height:0!important;padding-bottom:0!important}.client-avatar{width:58px!important;height:58px!important;min-width:58px!important;max-width:58px!important}.event-name{font-size:17px!important}.event-price{font-size:16px!important}.event-actions button{min-height:44px!important}.brandLogo{max-width:275px!important;max-height:58px!important}}\n\n/* CONTACT/ACTIONS FINAL LAYOUT */\n.event-contact{display:flex!important;align-items:center!important;justify-content:flex-start!important;margin-top:12px!important;min-height:38px!important}.event-contact .wa-wrap{margin:0!important;position:relative!important;top:auto!important;left:auto!important;right:auto!important;bottom:auto!important}.event-actions{margin-top:12px!important}.event-actions button{min-height:42px!important}\n</style><style>.pushBox{padding:14px 15px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.055);margin:12px 0}.pushBox>b{display:block;font-size:15px}.pushBox p b{color:var(--text,#fff)}.pushBox p{margin:5px 0 12px;color:var(--muted);font-size:13px;line-height:1.4}.pushBox button+button{margin-top:8px}.pushSlot:empty{display:none}</style></head><body><div class=\"app\"><header class=\"top\"><div class=\"topline\"><div><div class=\"brand\"><img class=\"brandLogo\" src=\"__GITHUB_LOGO_URL__\" alt=\"BarberFlowBR\" onerror=\"this.style.display='none';this.nextElementSibling.style.display='inline'\"><span style=\"display:none\">BARBERFLOWBR</span></div><div class=\"subtitle\">Gestión de Santi</div></div><button class=\"bell\" onclick=\"notifications()\" aria-label=\"Notificaciones\"><svg class=\"bellSvg\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z\"></path><path d=\"M10 21h4\"></path></svg><i id=\"adminBadge\" class=\"dot hidden\"></i></button></div></header><main class=\"content\"><section id=\"agenda\" class=\"view active\"></section><section id=\"clientes\" class=\"view\"></section><section id=\"ganancias\" class=\"view\"></section><section id=\"servicios\" class=\"view\"></section></main></div><button class=\"fab\" id=\"fab\" onclick=\"openBlock()\" aria-label=\"Bloquear horario\">＋</button><nav class=\"nav\"><div class=\"nav-inner\"><button class=\"tab active\" data-view=\"agenda\"><span class=\"ico\">⌂</span>Gestión</button><button class=\"tab\" data-view=\"clientes\"><span class=\"ico\">♙</span>Clientes</button><button class=\"tab\" data-view=\"ganancias\"><span class=\"ico\">$</span>Ganancias</button><button class=\"tab\" data-view=\"servicios\"><span class=\"ico\">✂</span>Servicios</button></div></nav><div id=\"overlay\" class=\"overlay\" onclick=\"if(event.target===this)closeSheet()\"><div id=\"sheet\" class=\"sheet\"></div></div><div id=\"toast\" class=\"toast\"></div><script>\nconst $=id=>document.getElementById(id),fmt=n=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(Number(n||0)),esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#039;'}[c]));let D=null,view='agenda',selectedDate='';\nasync function api(url,opt){let r=await fetch('/api'+url,opt);let j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'Error'),{data:j,status:r.status});return j}\nfunction toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(window.__toast);window.__toast=setTimeout(()=>$('toast').classList.remove('show'),2200)}\nfunction showSheet(h){$('sheet').innerHTML=h;$('overlay').classList.add('show');window.pushRefreshUI&&pushRefreshUI()}function closeSheet(){$('overlay').classList.remove('show')}\nasync function boot(){try{D=await api('/admin');selectedDate=D.today;render()}catch(e){login()}}\nfunction login(){showSheet('<div class=\"handle\"></div><h2>Gestión privada</h2><p class=\"muted\">Ingresá el PIN de 4 dígitos de Santi.</p><div class=\"field\"><label>PIN</label><input id=\"pin\" inputmode=\"numeric\" maxlength=\"4\" type=\"password\"></div><button class=\"actions\"><button class=\"primary\" onclick=\"doLogin()\">Entrar</button></button><button class=\"secondary\" style=\"width:100%;margin-top:9px;padding:13px;border-radius:14px\" onclick=\"recover()\">Olvidé mi PIN</button>')}\nasync function doLogin(){try{await api('/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pin:$('pin').value})});closeSheet();D=await api('/admin');selectedDate=D.today;render()}catch(e){alert(e.message)}}\nasync function recover(){try{let r=await api('/recover-info');showSheet('<div class=\"handle\"></div><h2>Recuperar PIN</h2><p class=\"muted\">'+esc(r.question||'Pregunta de recuperación')+'</p><div class=\"field\"><label>Respuesta</label><input id=\"ans\" autocomplete=\"off\"></div><div class=\"field\"><label>Nuevo PIN</label><input id=\"newpin\" inputmode=\"numeric\" maxlength=\"4\" type=\"password\"></div><button class=\"primary\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"doRecover()\">Cambiar PIN</button>')}catch(e){alert(e.message)}}\nasync function doRecover(){try{await api('/recover',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({answer:$('ans').value,newPin:$('newpin').value})});alert('PIN cambiado.');login()}catch(e){alert(e.message)}}\nfunction render(){let ab=$('adminBadge');if(ab){let unread=(D?.notifications||[]).length;ab.classList.toggle('hidden',!unread)}document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===view));$('fab').style.display=view==='agenda'?'block':'none';document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$(view==='clientes'?'clientes':view==='ganancias'?'ganancias':view==='servicios'?'servicios':'agenda').classList.add('active');if(view==='agenda')agenda();if(view==='clientes')contacts();if(view==='ganancias')gains();if(view==='servicios')settings();window.pushRefreshUI&&pushRefreshUI()}\nfunction dateLabel(d){return new Intl.DateTimeFormat('es-AR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d+'T12:00:00')).replace(/^./,x=>x.toUpperCase())}\nfunction moveDay(n){let d=new Date(selectedDate+'T12:00:00');d.setDate(d.getDate()+n);let k=d.toISOString().slice(0,10);if(k<D.today)return;selectedDate=k;agenda()}\nfunction goToday(){selectedDate=D.today;agenda()}\nfunction statusInfo(a){return a.status==='done'?['done','Finalizado']:a.status==='cancelled'?['cancelled','Cancelado']:a.status==='no_show'?['noshow','No asistió']:['pending','Pendiente']}\nfunction formatWA(v){let d=String(v||'').replace(/\\D/g,'');if(d.startsWith('549')&&d.length===13)return d;if(d.startsWith('54')&&d.length===12)return '549'+d.slice(2);if(d.startsWith('9')&&d.length===11)return '54'+d;if(d.length===10)return '549'+d;return d}\nfunction waMessage(type,a){let nombre=String(a.name||'').trim(),servicio=String(a.service_name||'').trim(),fecha=String(a.date||'').slice(0,10),hora=String(a.time||'').slice(0,5),direccion=String(D?.settings?.address||'').trim();if(type==='confirm')return `Hola ${nombre} 👋 Te escribimos de BarberFlowBR 💈\\n\\nTu turno para ${servicio} está confirmado para el ${fecha} a las ${hora}, nos encontramos en ${direccion} ✂️ ¡Te esperamos!`;if(type==='reminder')return `Hola ${nombre} 👋 Te escribimos de BarberFlowBR 💈\\n\\nTenés tu turno para ${servicio} el ${fecha} a las ${hora}, nos encontramos en ${direccion} ✂️ ¡Te esperamos!`;return `Hola ${nombre} 👋 Te escribimos de BarberFlowBR 💈\\n\\n¡Gracias por venir a tu turno de ${servicio}! 🙌 Esperamos que hayas quedado conforme con tu corte. ✂️ ¡Te esperamos nuevamente!`}\nfunction openWA(type,id){let a=D?.appointments?.find(x=>x.id===id);if(!a||!a.whatsapp){alert('Este cliente no tiene un WhatsApp válido.');return}let wa=formatWA(a.whatsapp);if(!wa||wa.length<10){alert('Este cliente no tiene un WhatsApp válido.');return}let text=waMessage(type,a);location.href=`https://wa.me/${wa}?text=${encodeURIComponent(text)}`}\nfunction clientInitials(name){return String(name||'').trim().split(/\\s+/).filter(Boolean).map(x=>x[0]).slice(0,2).join('').toUpperCase()||'BF'}\nfunction whatsappActions(a){if(!a?.whatsapp)return '';let body='';if(a.status==='done')body=`<button class=\"wa-option thanks\" onclick=\"openWA('thanks','${a.id}');closeAllWAMenus()\"><span class=\"wa-opt-ico\">🙌</span><span><strong>Agradecer visita</strong><small>Enviar el mensaje de agradecimiento</small></span></button>`;else if(a.status==='pending')body=`<button class=\"wa-option confirm\" onclick=\"openWA('confirm','${a.id}');closeAllWAMenus()\"><span class=\"wa-opt-ico\">✓</span><span><strong>Confirmar turno</strong><small>Enviar el mensaje de confirmación</small></span></button><button class=\"wa-option reminder\" onclick=\"openWA('reminder','${a.id}');closeAllWAMenus()\"><span class=\"wa-opt-ico\">◷</span><span><strong>Recordar turno</strong><small>Enviar el recordatorio</small></span></button>`;else return '';return `<div class=\"wa-wrap\"><button class=\"wa-trigger\" onclick=\"toggleWAMenu('${a.id}',event)\">💬 WhatsApp <span class=\"wa-arrow\">›</span></button><div class=\"wa-menu\" id=\"wa-${a.id}\"><div class=\"wa-menu-head\"><b>💬 WhatsApp</b><button class=\"wa-close\" onclick=\"closeAllWAMenus()\">×</button></div>${body}</div></div>`}\nfunction closeAllWAMenus(){document.querySelectorAll('.wa-menu.show').forEach(x=>x.classList.remove('show'))}\nfunction toggleWAMenu(id,e){if(e)e.stopPropagation();let menu=$('wa-'+id);if(!menu)return;let was=menu.classList.contains('show');closeAllWAMenus();if(!was)menu.classList.add('show')}\ndocument.addEventListener('click',e=>{if(!e.target.closest('.wa-wrap'))closeAllWAMenus()});\nfunction eventHTML(a){let [cls,label]=statusInfo(a),today=a.date===D.today,actions='';if(a.status==='pending'){actions='<div class=\"event-actions\">'+`<button class=\"edit-btn\" onclick=\"editAppointment('${a.id}')\">✎ Editar</button>`+(today?`<button class=\"done-btn\" onclick=\"finish('${a.id}')\">✓ Hecho</button><button class=\"warning-btn\" onclick=\"noShow('${a.id}')\">◉ No asistió</button>`:'')+`<button class=\"cancel-btn\" onclick=\"cancelManual('${a.id}')\">✕ Cancelar</button></div>`}return `<div class=\"appointment\"><div class=\"time\">${esc(String(a.time).slice(0,5))}</div><div class=\"event ${cls}\"><div class=\"event-person\"><div class=\"client-avatar\">${esc(clientInitials(a.name))}</div><div class=\"event-body\"><div class=\"event-head\"><span class=\"event-name\">${esc(a.name)} <span class=\"badge ${cls}\">${label}</span></span><span class=\"event-price\">${fmt(a.price)}</span></div><div class=\"event-service\"><span class=\"service-ico\">✂</span>${esc(a.service_name)} <span class=\"dotsep\">·</span> ${a.duration} min</div><small class=\"event-phone\"><span class=\"phone-ico\">☎</span>${esc(a.whatsapp)}</small></div></div><div class=\"event-contact\">${whatsappActions(a)}</div>${actions}</div></div>`}\n\nfunction agenda(){let xs=D.appointments.filter(a=>String(a.date).slice(0,10)===selectedDate).sort((a,b)=>String(a.time).localeCompare(String(b.time))),isToday=selectedDate===D.today,pending=xs.filter(a=>a.status==='pending').length,done=xs.filter(a=>a.status==='done'),cancelled=xs.filter(a=>a.status==='cancelled').length,noShows=xs.filter(a=>a.status==='no_show').length,next=xs.find(a=>a.status==='pending');let now=isToday?new Date().toTimeString().slice(0,5):null,isNow=!!(next&&now&&String(next.time).slice(0,5)<=now);$('agenda').innerHTML=`<h1>${isToday?'Hoy':'Agenda'}</h1><div class=\"pushSlot\" data-kind=\"banner\"></div><div class=\"hero card\"><div class=\"date\">${dateLabel(selectedDate)}</div><div class=\"metrics\"><div class=\"metric\"><b>${xs.length}</b><span>turnos</span></div><div class=\"metric\"><b>${fmt(done.reduce((s,a)=>s+Number(a.price),0))}</b><span>${isToday?'ganado hoy':'ganado ese día'}</span></div></div></div><div class=\"daynav\"><button class=\"iconbtn\" onclick=\"moveDay(-1)\">‹</button><div class=\"daynav-center\"><strong>${selectedDate===D.today?'Hoy':dateLabel(selectedDate)}</strong>${selectedDate!==D.today?'<button class=\"todaybtn\" onclick=\"goToday()\">Hoy</button>':''}</div><button class=\"iconbtn\" onclick=\"moveDay(1)\">›</button></div>${next?`<div class=\"next-card${isNow?' now':''}\"><div class=\"next-time\">${esc(String(next.time).slice(0,5))}</div><div class=\"next-main\"><span class=\"next-label\">${isNow?'Ahora':'Próximo'}</span><b>${esc(next.name)}</b><small>${esc(next.service_name)} · ${fmt(next.price)}</small></div>${isToday?`<button class=\"quick-done\" onclick=\"finish('${next.id}')\">✓</button>`:''}</div>`:isToday?`<div class=\"next-card\" style=\"opacity:.72\"><div class=\"next-time\">✓</div><div class=\"next-main\"><span class=\"next-label\">Listo</span><b>No quedan turnos pendientes</b><small>${done.length?`${done.length} finalizado${done.length===1?'':'s'} hoy`:cancelled||noShows?'No hay turnos pendientes por ahora':'Agenda libre'}</small></div></div>`:''}<div class=\"timeline\">${xs.length?xs.map(eventHTML).join(''):`<div class=\"empty\"><strong>${isToday?'Día libre':'Sin turnos'}</strong>${isToday?'No hay turnos para hoy.':'No hay turnos para esta fecha.'}<br><span style=\"font-size:13px\">Usá + para cargar el primero.</span></div>`}</div>`}\nasync function action(url,id,confirmText){if(confirmText&&!confirm(confirmText))return false;try{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})});let a=D?.appointments?.find(x=>x.id===id);if(a)a.status=url.includes('/finish')?'done':url.includes('/no-show')?'no_show':a.status;render();toast('Turno actualizado');api('/admin').then(x=>{D=x;render()}).catch(()=>{});return true}catch(e){alert(e.message);return false}}\nasync function finish(id){return action('/admin/finish',id,'¿Marcar este turno como terminado?')}\nasync function noShow(id){return action('/admin/no-show',id,'¿Marcar este turno como No asistió?')}\nasync function cancelManual(id){let reason=prompt('Motivo de cancelación (opcional):','Cancelación realizada por Santi');if(reason===null)return;try{await api('/admin/cancel',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,reason})});let a=D?.appointments?.find(x=>x.id===id);if(a)a.status='cancelled';toast('Turno cancelado');render();api('/admin').then(x=>{D=x;render()}).catch(()=>{})}catch(e){alert(e.message)}}\nfunction contacts(){ $('clientes').innerHTML=`<h1>Contactos</h1><div class=\"section-kicker\"><span>Clientes de BarberFlowBR</span><span>${D.clients.length} registrados</span></div><input id=\"clientSearch\" class=\"search\" placeholder=\"Buscar por nombre o WhatsApp\" oninput=\"renderClientList()\"><div id=\"clientList\" class=\"card\"></div>`;renderClientList()}\nfunction renderClientList(){let q=($('clientSearch')?.value||'').toLowerCase(),xs=D.clients.filter(c=>String(c.name).toLowerCase().includes(q)||String(c.whatsapp).includes(q)).sort((a,b)=>a.name.localeCompare(b.name));$('clientList').innerHTML=xs.length?xs.map(c=>{let ini=String(c.name).split(/\\s+/).map(x=>x[0]).slice(0,2).join('');return `<button class=\"list-row\" onclick=\"contactDetail('${c.id}')\"><div class=\"avatar\">${esc(ini)}</div><div class=\"row-main\"><b>${esc(c.name)}</b><small>${esc(c.whatsapp)}</small><small>${c.visits} visitas · ${c.cancellations} cancelaciones · ${c.no_shows} no asistió · ${fmt(c.total_spent)}</small></div><span class=\"chev\">›</span></button>`}).join(''):'<div class=\"empty\"><strong>No hay contactos</strong>Todavía no hay contactos registrados.</div>'}\nfunction contactDetail(id){let c=D.clients.find(x=>x.id===id);if(!c)return;let upcoming=D.appointments.filter(a=>a.client_id===id&&a.status==='pending').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));showSheet(`<div class=\"handle\"></div><div class=\"profile-hero\"><div class=\"avatar\" style=\"width:56px;height:56px;font-size:19px\">${esc(String(c.name).split(/\\s+/).map(x=>x[0]).slice(0,2).join(''))}</div><h2 style=\"margin-top:12px\">${esc(c.name)}</h2><div class=\"muted\">${esc(c.whatsapp)}</div></div><button class=\"primary\" style=\"width:100%;padding:12px;border-radius:13px;margin-top:12px\" onclick=\"editContact('${c.id}')\">✎ Editar contacto</button><div class=\"contact-stats\"><div class=\"contact-stat\"><b>${c.visits}</b><small>Visitas</small></div><div class=\"contact-stat\"><b>${c.cancellations}</b><small>Cancelaciones</small></div><div class=\"contact-stat\"><b>${c.no_shows}</b><small>No asistió</small></div><div class=\"contact-stat\"><b>${fmt(c.total_spent)}</b><small>Total gastado</small></div></div><div class=\"section-title\">Última visita</div><div class=\"card\" style=\"padding:14px\"><b>${c.last_visit?esc(c.last_visit):'Todavía no registró una visita'}</b></div><div class=\"section-title\">Próximos turnos</div><div class=\"card\" style=\"padding:14px\">${upcoming.length?upcoming.map(a=>`<div style=\"padding:10px 0;border-bottom:1px solid var(--line)\"><b>${esc(a.date)} · ${esc(String(a.time).slice(0,5))}</b><div class=\"muted\">${esc(a.service_name)} · ${fmt(a.price)}</div></div>`).join(''):'<div class=\"muted\">No tiene turnos pendientes.</div>'}</div><a class=\"quick-contact\" style=\"display:block;margin-top:12px\" href=\"https://wa.me/${encodeURIComponent(String(c.whatsapp).replace(/\\D/g,''))}\" target=\"_blank\">Abrir WhatsApp</a>`)}\nfunction editContact(id){let c=D.clients.find(x=>x.id===id);if(!c)return;showSheet(`<div class=\"handle\"></div><h2>Editar contacto</h2><div class=\"field\"><label>Nombre</label><input id=\"cnName\" value=\"${esc(c.name)}\" autocomplete=\"name\"></div><div class=\"field\"><label>WhatsApp / teléfono</label><input id=\"cnWA\" value=\"${esc(c.whatsapp)}\" inputmode=\"tel\" autocomplete=\"tel\"></div><p class=\"muted\" style=\"font-size:12px\">Los cambios se guardan en D1.</p><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"saveContact('${id}')\">Guardar cambios</button>`)}\nasync function saveContact(id){let name=($('cnName')?.value||'').trim(),whatsapp=($('cnWA')?.value||'').trim();if(!name||!whatsapp)return alert('Completá nombre y WhatsApp.');try{await api('/admin/client',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,name,whatsapp})});D=await api('/admin');closeSheet();contacts();toast('Contacto actualizado')}catch(e){alert(e.message)}}\nfunction gains(){let sums=Array.isArray(D.summaries)?D.summaries:[],t=D.today,month=t.slice(0,7),todaySum=sums.find(x=>x.date===t)||{revenue:0,turns:0,cancelled:0},monthRevenue=sums.filter(x=>String(x.date).slice(0,7)===month).reduce((s,x)=>s+Number(x.revenue||0),0),totalRevenue=sums.reduce((s,x)=>s+Number(x.revenue||0),0),totalTurns=sums.reduce((s,x)=>s+Number(x.turns||0),0),totalCancelled=sums.reduce((s,x)=>s+Number(x.cancelled||0),0);let months=[];for(let i=2;i>=0;i--){let d=new Date(t+'T12:00:00');d.setDate(1);d.setMonth(d.getMonth()-i);let k=d.toISOString().slice(0,7);months.push([k,sums.filter(x=>String(x.date).slice(0,7)===k).reduce((s,x)=>s+Number(x.revenue||0),0)])}let max=Math.max(1,...months.map(x=>x[1]));$('ganancias').innerHTML=`<h1>Ganancias</h1><div class=\"card hero\"><div class=\"date\">Hoy</div><div style=\"font-size:38px;font-weight:850;letter-spacing:-1.5px;margin-top:5px\">${fmt(todaySum.revenue)}</div><div class=\"muted\">${todaySum.turns||0} turno${Number(todaySum.turns||0)===1?'':'s'} hecho${Number(todaySum.turns||0)===1?'':'s'} · ${todaySum.cancelled||0} cancelado${Number(todaySum.cancelled||0)===1?'':'s'}</div></div><div class=\"statgrid\"><div class=\"stat\"><b>${fmt(monthRevenue)}</b><small>Este mes</small></div><div class=\"stat\"><b>${fmt(totalRevenue)}</b><small>Acumulado registrado</small></div><div class=\"stat\"><b>${totalTurns}</b><small>Turnos hechos</small></div><div class=\"stat\"><b>${totalCancelled}</b><small>Cancelaciones</small></div></div><div class=\"section-title\">Evolución</div><div class=\"card chart\"><div class=\"bars\">${months.map(([k,v])=>`<div class=\"bar-wrap\"><div class=\"bar\" style=\"height:${Math.max(4,v/max*130)}px\"></div><span>${k}</span></div>`).join('')}</div></div><p class=\"muted\" style=\"font-size:12px;line-height:1.45\">Los ingresos se registran únicamente cuando Santi marca un turno como Hecho.</p>`}\nfunction promotionStatus(p){const a=promoTimestampClient(p.starts_at),b=promoTimestampClient(p.ends_at),now=Date.now();return p.enabled&&Number.isFinite(a)&&Number.isFinite(b)&&a<=now&&now<b?'Activa ahora':p.enabled?'Programada':'Desactivada'}\nfunction promoTimestampClient(v){const s=String(v||'').trim();if(!s)return NaN;return Date.parse(/Z$|[+-]\\d\\d:\\d\\d$/.test(s)?s:`${s}:00-03:00`)}\nfunction promoServicesText(p){return (p.service_ids||[]).map(id=>D.services.find(s=>s.id===id)?.name).filter(Boolean).join(' · ')||'Sin servicios'}\nfunction promotionCard(p){const status=promotionStatus(p),active=status==='Activa ahora',badge=p.type==='2x1'?'2×1':`${Number(p.discount_percent)}% OFF`;return `<div class=\"promo-admin-card\" style=\"padding:16px;border:1px solid rgba(255,210,72,.42);border-radius:20px;background:linear-gradient(145deg,rgba(72,31,104,.34),rgba(7,25,16,.94));box-shadow:0 16px 42px rgba(0,0,0,.35);margin-top:12px;overflow:hidden\"><div class=\"promo-admin-head\" style=\"display:flex;justify-content:space-between;gap:12px;align-items:flex-start\"><div style=\"min-width:0\"><span class=\"promo-admin-badge\" style=\"display:inline-block;padding:5px 9px;border-radius:999px;background:linear-gradient(90deg,#ffd84d,#b76dff);color:#241d08;font-weight:950;font-size:10px\">${badge}</span><b style=\"display:block;margin-top:9px;font-size:18px;color:#fff\">${esc(p.name)}</b><small style=\"display:block;color:#aeb8b1;margin-top:5px;line-height:1.45\">${esc(promoServicesText(p))}<br>${esc(p.starts_at.replace('T',' '))} → ${esc(p.ends_at.replace('T',' '))}<br>${esc(status)}</small></div><div style=\"font-size:22px;flex:0 0 auto\">${active?'🟢':p.enabled?'🟡':'⚪'}</div></div>${p.message?`<div style=\"margin-top:12px;padding:11px 12px;border-radius:14px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.08);color:#eef3ef;font-size:13px;line-height:1.45\">${esc(p.message)}</div>`:''}<div class=\"promo-admin-actions\" style=\"display:grid;grid-template-columns:1fr 1fr 48px;gap:8px;margin-top:12px\"><button style=\"padding:11px;border-radius:13px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#fff;font-weight:800\" onclick=\"editPromotion('${p.id}')\">✎ Editar</button><button style=\"padding:11px;border-radius:13px;border:1px solid ${p.enabled?'rgba(255,69,58,.32)':'rgba(52,199,89,.32)'};background:${p.enabled?'rgba(255,69,58,.08)':'rgba(52,199,89,.08)'};color:${p.enabled?'#ff9b92':'#72ed92'};font-weight:800\" onclick=\"togglePromotion('${p.id}')\">${p.enabled?'Desactivar':'Activar'}</button><button style=\"padding:11px;border-radius:13px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#fff\" onclick=\"deletePromotion('${p.id}')\">🗑️</button></div></div>`}\nfunction settings(){let s=D.settings,sc=D.schedule||{};const days=[['0','Domingo'],['1','Lunes'],['2','Martes'],['3','Miércoles'],['4','Jueves'],['5','Viernes'],['6','Sábado']];let rows=days.map(([k,n])=>{let v=sc[k]||sc[Number(k)]||[];let a=v[0]||['',''],b=v[1]||['',''];return `<div class=\"schedule-row\"><div class=\"schedule-day\">${n}</div><div><div class=\"schedule-fields\"><input id=\"s${k}a\" type=\"time\" value=\"${a[0]||''}\"><input id=\"s${k}b\" type=\"time\" value=\"${a[1]||''}\"></div><div class=\"schedule-fields\" style=\"margin-top:7px\"><input id=\"s${k}c\" type=\"time\" value=\"${b[0]||''}\"><input id=\"s${k}d\" type=\"time\" value=\"${b[1]||''}\"></div><div class=\"schedule-closed\">Dejá ambos pares vacíos para cerrar. El segundo par es opcional.</div></div></div>`}).join('');let promos=(D.promotions||[]).map(promotionCard).join('');$('servicios').innerHTML=`<h1>Servicios</h1><div class=\"section-kicker\"><span>Configuración del negocio</span><span>${D.services.length} servicios</span></div><div class=\"section-title\">Servicios online</div><div class=\"service-grid\">${D.services.map(x=>`<div class=\"service-card\"><div style=\"font-size:24px\">✦</div><div class=\"service-main\"><b>${esc(x.name)}</b><small>${x.duration} min · ${x.online?'Disponible online':'Solo Santi'}</small></div><div class=\"service-price\">${fmt(x.price)}</div><div class=\"mini-actions\"><button onclick=\"editService('${x.id}')\">✎</button></div></div>`).join('')}</div><button class=\"primary\" style=\"width:100%;padding:13px;border-radius:14px;margin-top:12px\" onclick=\"editService('')\">＋ Agregar servicio</button><div class=\"section-title\">Promociones</div><div class=\"promo-admin\"><button class=\"primary\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"editPromotion('')\">＋ Nueva promoción</button>${promos||'<div class=\"card\" style=\"margin-top:10px\"><div class=\"muted\">Todavía no hay promociones configuradas.</div></div>'}</div><div class=\"section-title\">Avisos</div><div class=\"pushSlot\" data-kind=\"card\"></div><div class=\"section-title\">Local</div><div class=\"card\"><div class=\"row\" style=\"padding:16px;border-bottom:1px solid var(--line)\"><b>Dirección</b><div class=\"muted\" style=\"margin-top:4px\">${esc(s.address)}</div></div><div class=\"row\" style=\"padding:16px\"><b>Teléfono</b><div class=\"muted\" style=\"margin-top:4px\">${esc(s.phone)}</div></div><button class=\"primary\" style=\"margin:0 16px 16px;width:calc(100% - 32px);padding:12px;border-radius:13px\" onclick=\"editSettings()\">Editar datos</button></div><div class=\"section-title\">Horarios</div><div class=\"card\" style=\"padding:14px\"><div class=\"schedule-grid\">${rows}</div><div class=\"mini-note\">Los horarios disponibles se generan exclusivamente desde estos intervalos de Gestión, en saltos de 15 minutos.</div><button class=\"primary schedule-save\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"saveSchedule()\">Guardar horarios</button></div><div class=\"section\"><button class=\"secondary\" style=\"width:100%;padding:13px;border-radius:14px;margin-top:8px\" onclick=\"changePin()\">Cambiar PIN</button><button class=\"secondary\" style=\"width:100%;padding:13px;border-radius:14px;margin-top:8px\" onclick=\"changeRecovery()\">Cambiar recuperación</button><button class=\"danger\" style=\"width:100%;padding:13px;border-radius:14px;margin-top:8px\" onclick=\"logout()\">Cerrar sesión</button></div>`}\nfunction editPromotion(id){const p=id?(D.promotions||[]).find(x=>x.id===id):null;const services=D.services||[];const type=p?.type||'percent',pct=p?.discount_percent||10,start=p?.starts_at||`${D.today}T09:00`,end=p?.ends_at||`${D.today}T23:59`,checkedIds=new Set(p?.service_ids||[]);const list=services.map(s=>`<label class=\"promo-service-item\"><input type=\"checkbox\" class=\"promoSvc\" value=\"${esc(s.id)}\" ${checkedIds.has(s.id)?'checked':''}><span><b>${esc(s.name)}</b><small>${fmt(s.price)} · ${s.duration} min</small></span></label>`).join('');showSheet(`<div class=\"handle\"></div><h2>${p?'Editar':'Nueva'} promoción</h2><div class=\"field\"><label>Nombre</label><input id=\"pn\" value=\"${esc(p?.name||'Promoción exclusiva')}\"></div><div class=\"field\"><label>Servicios</label><div class=\"promo-service-list\">${list}</div><div class=\"promo-type-help\">Podés elegir uno, varios o todos los servicios.</div></div><div class=\"field\"><label>Tipo</label><select id=\"pt\" onchange=\"promoTypeChanged()\"><option value=\"percent\" ${type==='percent'?'selected':''}>Descuento por porcentaje</option><option value=\"2x1\" ${type==='2x1'?'selected':''}>2×1</option></select></div><div class=\"field\"><label>Porcentaje de descuento</label><input id=\"pp\" type=\"number\" min=\"1\" max=\"100\" value=\"${pct}\" ${type==='2x1'?'disabled':''}><div class=\"promo-type-help\">En 2×1 queda desactivado: no se aplica porcentaje.</div></div><div class=\"field\"><label>Desde</label><input id=\"pstart\" type=\"datetime-local\" value=\"${start}\"></div><div class=\"field\"><label>Hasta</label><input id=\"pend\" type=\"datetime-local\" value=\"${end}\"></div><div class=\"field\"><label>Texto que verá el cliente</label><textarea id=\"pmsg\" placeholder=\"Ej.: Solo por viernes y sábado...\">${esc(p?.message||'')}</textarea></div><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px;margin-top:15px\" onclick=\"savePromotion('${id}')\">Guardar promoción</button>`)}\nfunction promoTypeChanged(){const is2=$('pt').value==='2x1';$('pp').disabled=is2;if(is2)$('pp').value=0;else if(!$('pp').value)$('pp').value=10}\nasync function savePromotion(id){try{const ids=[...document.querySelectorAll('.promoSvc:checked')].map(x=>x.value);if(!ids.length)throw new Error('Elegí al menos un servicio.');const type=$('pt').value,pct=type==='2x1'?0:Number($('pp').value),payload={id:id||null,name:$('pn').value.trim(),serviceIds:ids,type,discountPercent:pct,startsAt:$('pstart').value,endsAt:$('pend').value,message:$('pmsg').value.trim(),enabled:true};await api('/admin/promotion',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});closeSheet();D=await api('/admin');settings();toast('Promoción guardada')}catch(e){alert(e.message)}}\nasync function togglePromotion(id){try{await api('/admin/promotion/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})});D=await api('/admin');settings();toast('Promoción actualizada')}catch(e){alert(e.message)}}\nasync function deletePromotion(id){if(!confirm('¿Eliminar esta promoción?'))return;try{await api('/admin/promotion/delete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})});D=await api('/admin');settings();toast('Promoción eliminada')}catch(e){alert(e.message)}}\nfunction scheduleFromUI(){let sc={};for(let k=0;k<7;k++){let vals=[[$('s'+k+'a')?.value||'',$('s'+k+'b')?.value||''],[$('s'+k+'c')?.value||'',$('s'+k+'d')?.value||'']].filter(x=>x[0]&&x[1]);sc[k]=vals}return sc}\nasync function saveSchedule(){try{let sc=scheduleFromUI();for(const k of Object.keys(sc)){for(const [a,b] of sc[k])if(a>=b)throw new Error('Cada intervalo debe tener inicio anterior al final.')}await api('/admin/schedule',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schedule:sc})});D=await api('/admin');toast('Horarios guardados');settings()}catch(e){alert(e.message)}}\nfunction editService(id){let x=id?D.services.find(s=>s.id===id):{name:'',price:0,duration:30,online:true};showSheet(`<div class=\"handle\"></div><h2>${id?'Editar':'Nuevo'} servicio</h2><div class=\"field\"><label>Nombre</label><input id=\"sn\" value=\"${esc(x.name)}\"></div><div class=\"field\"><label>Precio</label><input id=\"sp\" type=\"number\" value=\"${x.price}\"></div><div class=\"field\"><label>Duración (minutos)</label><input id=\"sd\" type=\"number\" value=\"${x.duration}\"></div><label><input id=\"so\" type=\"checkbox\" ${x.online?'checked':''}> Reservable online</label><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px;margin-top:15px\" onclick=\"saveService('${id}')\">Guardar</button>`)}\nasync function saveService(id){try{await api('/admin/service',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:id||null,name:$('sn').value.trim(),price:Number($('sp').value),duration:Number($('sd').value),online:$('so').checked})});closeSheet();D=await api('/admin');render();toast('Servicio guardado')}catch(e){alert(e.message)}}\nfunction editSettings(){showSheet(`<div class=\"handle\"></div><h2>Datos del local</h2><div class=\"field\"><label>Dirección</label><input id=\"address\" value=\"${esc(D.settings.address)}\"></div><div class=\"field\"><label>Teléfono</label><input id=\"phone\" value=\"${esc(D.settings.phone)}\"></div><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"saveSettings()\">Guardar</button>`)}\nasync function saveSettings(){try{await api('/admin/settings',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:$('address').value,phone:$('phone').value})});closeSheet();D=await api('/admin');render();toast('Datos guardados')}catch(e){alert(e.message)}}\nfunction changePin(){showSheet('<div class=\"handle\"></div><h2>Cambiar PIN</h2><div class=\"field\"><label>Nuevo PIN de 4 dígitos</label><input id=\"cpin\" inputmode=\"numeric\" maxlength=\"4\" type=\"password\"></div><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"savePin()\">Guardar</button>')}\nasync function savePin(){let p=$('cpin').value;if(!/^\\d{4}$/.test(p))return alert('El PIN debe tener 4 dígitos.');try{await api('/admin/pin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pin:p})});alert('PIN cambiado.');closeSheet()}catch(e){alert(e.message)}}\nfunction changeRecovery(){showSheet('<div class=\"handle\"></div><h2>Recuperación</h2><div class=\"field\"><label>Pregunta</label><input id=\"rq\" value=\"'+esc(D.settings.recoveryQ)+'\"></div><div class=\"field\"><label>Respuesta</label><input id=\"ra\"></div><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"saveRecovery()\">Guardar</button>')}\nasync function saveRecovery(){try{await api('/admin/recovery',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({question:$('rq').value,answer:$('ra').value})});alert('Recuperación actualizada.');closeSheet();D=await api('/admin');render()}catch(e){alert(e.message)}}\nasync function loadManualTimes(){let date=$('ad')?.value,service=$('as')?.value,exclude=window.__editingAppointmentId||'';if(!date||!service)return;let box=$('atWrap');if(box)box.innerHTML='<div class=\"field\"><label>Horario</label><select id=\"at\"><option>Buscando…</option></select></div>';try{let r=await api(`/admin-availability?libre=1&date=${encodeURIComponent(date)}&service=${encodeURIComponent(service)}${exclude?'&exclude='+encodeURIComponent(exclude):''}`);if(!box)return;box.innerHTML=`<div class=\"field\"><label>Horario disponible</label><select id=\"at\">${(r.times=[...new Set([...(window.__editingAppointmentTime?[window.__editingAppointmentTime]:[]),...r.times])].sort()).length?r.times.map(t=>`<option value=\"${t}\" ${window.__editingAppointmentTime===t?'selected':''}>${t}</option>`).join(''):'<option value=\"\">No hay horarios disponibles</option>'}</select></div>`}catch(e){if(box)box.innerHTML='<div class=\"field\"><label>Horario disponible</label><select id=\"at\"><option value=\"\">No se pudo cargar</option></select></div>'}}\nfunction appointmentForm(a){let clients=D.clients,services=D.services;return `<div class=\"handle\"></div><h2>${a?'Editar turno':'Nuevo turno'}</h2><div class=\"field\"><label>Contacto</label><select id=\"ac\">${clients.map(c=>`<option value=\"${c.id}\" ${a&&c.id===a.client_id?'selected':''}>${esc(c.name)} · ${esc(c.whatsapp)}</option>`).join('')}</select></div><div class=\"field\"><label>Servicio</label><select id=\"as\" onchange=\"loadManualTimes()\">${services.map(s=>`<option value=\"${s.id}\" ${a&&s.id===a.service_id?'selected':''}>${esc(s.name)} · ${fmt(s.price)} · ${s.duration} min</option>`).join('')}</select></div><div class=\"field\"><label>Fecha</label><input id=\"ad\" type=\"date\" min=\"${D.today}\" max=\"${new Date(Date.now()+365*86400000).toISOString().slice(0,10)}\" value=\"${a?a.date:(selectedDate||D.today)}\" onchange=\"loadManualTimes()\"></div><div id=\"atWrap\"></div><div class=\"field\"><label>Nota (opcional)</label><textarea id=\"an\" placeholder=\"Ej.: pidió cambio de horario\">${esc(a?.notes||'')}</textarea></div><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px\" onclick=\"saveAppointment(${a?`'${a.id}'`:'null'})\">${a?'Guardar cambios':'Guardar turno'}</button>`}\nfunction newAppointment(){window.__editingAppointmentId='';window.__editingAppointmentTime='';showSheet(appointmentForm(null));loadManualTimes()}\nfunction editAppointment(id){let a=D.appointments.find(x=>x.id===id);if(!a||a.status!=='pending')return;window.__editingAppointmentId=id;window.__editingAppointmentTime=String(a.time).slice(0,5);showSheet(appointmentForm(a));loadManualTimes()}\nasync function saveAppointment(id){try{let payload={id:id||null,clientId:$('ac').value,date:$('ad').value,time:$('at').value,serviceId:$('as').value,status:'pending',notes:$('an').value};await api('/admin/appointment',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});closeSheet();D=await api('/admin');selectedDate=$('ad').value;render();toast(id?'Turno actualizado':'Turno creado')}catch(e){alert(e.message)}}\nfunction openBlock(){showSheet('<div class=\"handle\"></div><h2>Bloquear horario</h2><div class=\"field\"><label>Fecha</label><input id=\"bd\" type=\"date\" min=\"'+D.today+'\" value=\"'+selectedDate+'\"></div><div class=\"field\"><label>Desde</label><input id=\"bs\" type=\"time\" value=\"15:00\"></div><div class=\"field\"><label>Hasta</label><input id=\"be\" type=\"time\" value=\"16:00\"></div><label><input id=\"whole\" type=\"checkbox\"> Bloquear todo el día</label><div class=\"field\"><label>Motivo (opcional)</label><input id=\"br\"></div><button class=\"save\" style=\"width:100%;padding:13px;border-radius:14px;margin-top:15px\" onclick=\"createBlock(false)\">Continuar</button>')}\nasync function createBlock(){let cfg={date:$('bd').value,start:$('bs').value,end:$('be').value,wholeDay:$('whole').checked,reason:$('br').value};try{await api('/admin/block',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...cfg,confirm:false,cancelAffected:false})});closeSheet();D=await api('/admin');toast('Bloqueo aplicado');render()}catch(e){if(e.data?.affected){window.__pendingBlock=cfg;let list=e.data.affected.map(a=>`${String(a.time).slice(0,5)} · ${a.name} · ${a.service_name}`).join('\\n');showSheet(`<div class=\"handle\"></div><h2>Hay turnos afectados</h2><p class=\"muted\">Podés conservarlos o cancelar los turnos afectados y bloquear.</p><pre style=\"white-space:pre-wrap;color:#dfe5e1\">${esc(list)}</pre><div class=\"actions\"><button class=\"secondary\" onclick=\"closeSheet()\">Conservar</button><button class=\"danger\" onclick=\"applyAffectedBlock()\">Cancelar y bloquear</button></div>`)}else alert(e.message)}}\nasync function applyAffectedBlock(){let cfg=window.__pendingBlock;if(!cfg)return;try{await api('/admin/block',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...cfg,confirm:true,cancelAffected:true})});window.__pendingBlock=null;closeSheet();D=await api('/admin');toast('Turnos cancelados y horario bloqueado');render()}catch(e){alert(e.message)}}\nfunction notifications(){let n=D.notifications;showSheet('<div class=\"handle\"></div><h2>🔔 Avisos</h2><div class=\"pushSlot\" data-kind=\"banner\"></div>'+(n.length?n.map(x=>`<div style=\"padding:14px 0;border-bottom:1px solid var(--line)\"><b>${esc(x.title)}</b><p class=\"muted\">${esc(x.body)}</p><button class=\"secondary\" style=\"padding:9px 11px;border-radius:11px\" onclick=\"readNote('${x.id}')\">Marcar visto</button></div>`).join(''):'<p class=\"empty\">No hay avisos nuevos.</p>'))}\nasync function readNote(id){try{await api('/admin/notifications/read',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})});D=await api('/admin');notifications()}catch(e){alert(e.message)}}\nasync function logout(){try{await api('/logout',{method:'POST'});D=null;login()}catch(e){alert(e.message)}}\ndocument.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();view=b.dataset.view;render()}));boot();\n\n</script><script>\n(function(){\nconst ROLE='admin',ADMIN=ROLE==='admin';\nconst P=window.PUSH={role:ROLE,state:'checking',key:null,synced:false};\nconst ua=navigator.userAgent||'';\nconst isIOS=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);\nconst standalone=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;\nconst b64=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const r=atob(s),u=new Uint8Array(r.length);for(let i=0;i<r.length;i++)u[i]=r.charCodeAt(i);return u};\nconst post=(url,body)=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});\nconst hasD=()=>{try{return !!D}catch(e){return false}};\nconst say=t=>{try{(window.toast||alert)(t)}catch(e){alert(t)}};\nconst btn=(label,fn,primary)=>ADMIN?`<button class=\"${primary?'primary':'secondary'}\" style=\"width:100%;padding:12px;border-radius:13px;margin-top:2px\" onclick=\"${fn}\">${label}</button>`:`<button class=\"btn ${primary?'primary':'secondary'}\" onclick=\"${fn}\">${label}</button>`;\nconst box=(t,p,b)=>`<div class=\"pushBox\"><b>${t}</b><p>${p}</p>${b||''}</div>`;\nconst T=ADMIN?{\n  offT:'🔔 Activá los avisos',offP:'Recibí en este teléfono cada turno nuevo, cada cancelación y un recordatorio 1 hora antes de cada turno.',\n  onT:'✅ Avisos activados',onP:'Este teléfono recibe los avisos de tus turnos.'\n}:{\n  offT:'🔔 Recibí avisos de tu turno',offP:'Te avisamos 1 hora antes de tu turno y si se cancela.',\n  onT:'✅ Avisos activados',onP:'Te vamos a avisar 1 hora antes de tu turno.'\n};\nfunction html(kind){\n  const s=P.state,card=kind==='card';\n  if(s==='off')return box(T.offT,T.offP,btn('Activar avisos','PUSH.enable()',true));\n  if(s==='ios-install')return box('📲 Instalá la página para recibir avisos','En iPhone los avisos funcionan desde la pantalla de inicio: tocá el botón <b>Compartir</b> (el cuadrado con la flecha) → <b>Agregar a inicio</b> y abrí la página desde ese ícono.');\n  if(s==='on'){\n    if(ADMIN&&!card)return '';\n    return box(T.onT,T.onP,card?(ADMIN?btn('Enviar aviso de prueba','PUSH.test()',false):'')+btn('Desactivar avisos en este teléfono','PUSH.disable()',false):'');\n  }\n  if(!card)return '';\n  if(s==='denied')return box('🔕 Avisos bloqueados','Las notificaciones de este sitio están bloqueadas. Activalas desde los ajustes del teléfono o del navegador y volvé a abrir esta página.');\n  if(s==='off-server')return box('🔔 Avisos','Todavía no están configurados en el servidor.');\n  if(s==='unsupported')return box('🔔 Avisos','Este navegador no permite recibir avisos. Probá con Chrome en Android, o desde la pantalla de inicio en iPhone.');\n  return '';\n}\nP.refresh=function(){\n  document.querySelectorAll('.pushSlot').forEach(el=>{el.innerHTML=html(el.dataset.kind||'banner')});\n  if(P.state==='on'&&!P.synced&&(ADMIN?hasD():(typeof clientWA==='string'&&clientWA.length===13))){P.synced=true;sync()}\n};\nwindow.pushRefreshUI=P.refresh;\nasync function sync(){\n  try{\n    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(!sub)return;\n    if(ADMIN)await post('/admin/push/subscribe',{subscription:sub.toJSON()});\n    else await post('/push/subscribe-client',{subscription:sub.toJSON(),whatsapp:clientWA});\n  }catch(e){}\n}\nasync function init(){\n  try{\n    if(!('serviceWorker' in navigator)){P.state=isIOS&&!standalone?'ios-install':'unsupported';return P.refresh()}\n    navigator.serviceWorker.register('/sw.js').catch(()=>{});\n    if(!('PushManager' in window)||!('Notification' in window)){P.state=isIOS&&!standalone?'ios-install':'unsupported';return P.refresh()}\n    const k=await api('/push/key');P.key=k.key;\n    if(!P.key){P.state='off-server';return P.refresh()}\n    if(Notification.permission==='denied'){P.state='denied';return P.refresh()}\n    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();\n    P.state=sub&&Notification.permission==='granted'?'on':'off';\n  }catch(e){P.state='unsupported'}\n  P.refresh();\n}\nP.enable=async function(){\n  try{\n    const perm=await Notification.requestPermission();\n    if(perm!=='granted'){P.state=perm==='denied'?'denied':'off';return P.refresh()}\n    const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();\n    if(!sub){\n      const opts={userVisibleOnly:true,applicationServerKey:b64(P.key)};\n      try{sub=await reg.pushManager.subscribe(opts)}catch(e){const old=await reg.pushManager.getSubscription();if(old)await old.unsubscribe();sub=await reg.pushManager.subscribe(opts)}\n    }\n    if(ADMIN)await post('/admin/push/subscribe',{subscription:sub.toJSON()});\n    else await post('/push/subscribe-client',{subscription:sub.toJSON(),whatsapp:clientWA});\n    P.state='on';P.synced=true;\n  }catch(e){alert('No se pudieron activar los avisos: '+(e&&e.message||e))}\n  P.refresh();\n};\nP.disable=async function(){\n  try{\n    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();\n    if(sub){try{await post(ADMIN?'/admin/push/unsubscribe':'/push/unsubscribe',{endpoint:sub.endpoint})}catch(e){}await sub.unsubscribe()}\n    P.state='off';P.synced=false;\n  }catch(e){alert('No se pudieron desactivar los avisos: '+(e&&e.message||e))}\n  P.refresh();\n};\nP.test=async function(){\n  try{const r=await post('/admin/push/test');say(r.sent?'Aviso enviado. Tiene que llegarte en unos segundos.':'No hay ningún teléfono registrado. Desactivá y volvé a activar los avisos.')}catch(e){alert(e.message)}\n};\nfunction adminReload(){\n  if(!ADMIN||!hasD())return;\n  api('/admin').then(d=>{\n    D=d;const ov=document.getElementById('overlay');\n    // Si Santi tiene una hoja abierta o está en otra pestaña (por ejemplo editando horarios), no se redibuja: solo se actualiza la campanita.\n    const busy=(ov&&ov.classList.contains('show'))||(typeof view!=='undefined'&&view!=='agenda');\n    if(busy){const ab=document.getElementById('adminBadge');if(ab)ab.classList.toggle('hidden',!(D.notifications||[]).length)}else render();\n  }).catch(()=>{});\n}\nfunction clientReload(){if(!ADMIN&&typeof clientWA==='string'&&clientWA&&typeof loadNotifications==='function')loadNotifications(clientWA)}\nif('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'){adminReload();clientReload()}});\ndocument.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){adminReload();clientReload()}});\ninit();\n})();\n</script></body></html>\n";
-// ═══════════════ Notificaciones push (Web Push: VAPID + cifrado aes128gcm, RFC 8291/8292) ═══════════════
-// Requiere en Cloudflare: variable VAPID_PUBLIC_KEY, variable VAPID_SUBJECT y SECRETO VAPID_PRIVATE_KEY.
+const SCHEMA = [
+`CREATE TABLE IF NOT EXISTS bp_fees (id TEXT PRIMARY KEY,client_id TEXT NOT NULL,appt_id TEXT,amount INTEGER NOT NULL,date TEXT NOT NULL,paid INTEGER NOT NULL DEFAULT 0,paid_date TEXT)`,
+`CREATE TABLE IF NOT EXISTS bp_products (id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT,price INTEGER NOT NULL,stock INTEGER NOT NULL DEFAULT 0,track INTEGER NOT NULL DEFAULT 1,low INTEGER NOT NULL DEFAULT 3,comm_pct INTEGER NOT NULL DEFAULT 0,photo TEXT,active INTEGER NOT NULL DEFAULT 1)`,
+`CREATE TABLE IF NOT EXISTS bp_items (id TEXT PRIMARY KEY,appt_id TEXT NOT NULL,product_id TEXT NOT NULL,name TEXT NOT NULL,qty INTEGER NOT NULL,price INTEGER NOT NULL,comm_pct INTEGER NOT NULL DEFAULT 0,held INTEGER NOT NULL DEFAULT 0)`,
+`CREATE INDEX IF NOT EXISTS bp_items_a ON bp_items(appt_id)`,
+`CREATE TABLE IF NOT EXISTS bp_images (id TEXT PRIMARY KEY,mime TEXT NOT NULL,data TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+`CREATE TABLE IF NOT EXISTS bp_notif (id TEXT PRIMARY KEY,staff_id TEXT NOT NULL,kind TEXT NOT NULL DEFAULT 'turno',body TEXT NOT NULL,seen INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,pushed INTEGER NOT NULL DEFAULT 0,title TEXT)`,
+`CREATE INDEX IF NOT EXISTS bp_notif_s ON bp_notif(staff_id,seen)`,
+`CREATE TABLE IF NOT EXISTS bp_blocks (id TEXT PRIMARY KEY,staff_id TEXT,d1 TEXT NOT NULL,d2 TEXT NOT NULL,t1 TEXT,t2 TEXT,note TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+`CREATE TABLE IF NOT EXISTS bp_limits (k TEXT PRIMARY KEY,n INTEGER NOT NULL DEFAULT 0,t INTEGER NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS bp_settings (k TEXT PRIMARY KEY,v TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS bp_staff (id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL,pin_hash TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1)`,
+`CREATE TABLE IF NOT EXISTS bp_services (id TEXT PRIMARY KEY,name TEXT NOT NULL,price INTEGER NOT NULL,duration INTEGER NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS bp_clients (id TEXT PRIMARY KEY,name TEXT NOT NULL,whatsapp TEXT NOT NULL,birthday TEXT,visits INTEGER NOT NULL DEFAULT 0,no_shows INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,last_visit TEXT)`,
+`CREATE TABLE IF NOT EXISTS bp_appts (id TEXT PRIMARY KEY,client_id TEXT NOT NULL,staff_id TEXT NOT NULL,service_id TEXT NOT NULL,service_name TEXT NOT NULL,price INTEGER NOT NULL,duration INTEGER NOT NULL,date TEXT NOT NULL,time TEXT NOT NULL DEFAULT '',kind TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',pay TEXT,amount INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+`CREATE TABLE IF NOT EXISTS bp_expenses (id TEXT PRIMARY KEY,date TEXT NOT NULL,concept TEXT NOT NULL,amount INTEGER NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS bp_payouts (id TEXT PRIMARY KEY,staff_id TEXT NOT NULL,date TEXT NOT NULL,amount INTEGER NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS bp_promos (id TEXT PRIMARY KEY,title TEXT NOT NULL,pct INTEGER NOT NULL,service_id TEXT,start TEXT NOT NULL,end TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,kind TEXT NOT NULL DEFAULT 'pct')`,
+`CREATE TABLE IF NOT EXISTS bp_subs (id TEXT PRIMARY KEY,role TEXT NOT NULL,ref TEXT NOT NULL,endpoint TEXT NOT NULL,p256dh TEXT NOT NULL,auth TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(endpoint,role,ref))`,
+`CREATE INDEX IF NOT EXISTS bp_subs_r ON bp_subs(role,ref)`,
+`CREATE TABLE IF NOT EXISTS bp_recurring (id TEXT PRIMARY KEY,concept TEXT NOT NULL,category TEXT,amount INTEGER NOT NULL,day INTEGER NOT NULL,pay TEXT,active INTEGER NOT NULL DEFAULT 1,last_month TEXT)`,
+`CREATE TABLE IF NOT EXISTS bp_audit (id TEXT PRIMARY KEY,at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,staff_id TEXT,staff_name TEXT,action TEXT NOT NULL,detail TEXT)`,
+`CREATE TABLE IF NOT EXISTS bp_cash (date TEXT PRIMARY KEY,expected INTEGER NOT NULL,counted INTEGER NOT NULL,diff INTEGER NOT NULL,staff_id TEXT,staff_name TEXT,at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+`CREATE TABLE IF NOT EXISTS bp_sessions (token TEXT PRIMARY KEY,staff_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+`CREATE INDEX IF NOT EXISTS bp_appts_ds ON bp_appts(date,status)`,
+`CREATE INDEX IF NOT EXISTS bp_appts_sd ON bp_appts(staff_id,date)`,
+`CREATE INDEX IF NOT EXISTS bp_appts_c ON bp_appts(client_id)`,
+`CREATE INDEX IF NOT EXISTS bp_appts_pend ON bp_appts(date) WHERE status='pending'`,
+`CREATE INDEX IF NOT EXISTS bp_items_held ON bp_items(appt_id) WHERE held=1`,
+`CREATE INDEX IF NOT EXISTS bp_items_p ON bp_items(product_id)`,
+`CREATE INDEX IF NOT EXISTS bp_fees_c ON bp_fees(client_id,paid)`,
+`CREATE INDEX IF NOT EXISTS bp_fees_pd ON bp_fees(paid_date)`,
+`CREATE INDEX IF NOT EXISTS bp_exp_d ON bp_expenses(date)`,
+`CREATE INDEX IF NOT EXISTS bp_pay_d ON bp_payouts(date)`,
+];
+SCHEMA.push(...LOY_SCHEMA); // módulo de fidelización (loyalty.js)
+
+const NEW_SERVICES = [['s1', 'Corte', 14000, 25, 'Corte a tu estilo', 'corte', 0], ['s2', 'Corte + barba', 17000, 30, 'Corte + arreglo de barba', 'cortebarba', 0], ['s4', 'Mechas', 60000, 120, 'Mechas a tu estilo', 'mechas', 0], ['s5', 'Global', 80000, 150, 'Color global', 'global', 0]]; // Se cambian desde Gestión
+// ═══════════════ Migración desde BarberFlowBR 1.0 (tablas bf_*, misma base D1) ═══════════════
+// Se corre UNA sola vez, en una sola transacción (si algo falla no queda nada a medias y se reintenta). Las tablas bf_* no se tocan: quedan de respaldo.
+const sha256 = async v => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(v))))].map(x => x.toString(16).padStart(2, '0')).join('');
+async function migrateV1(db, had) {
+  const has = t => had.has(t), q = [];
+  q.push(db.prepare("INSERT INTO bp_staff(id,name,role,pin_hash) SELECT 't_owner','Santi','owner','bf|'||pin_hash FROM bf_settings WHERE id=1"));
+  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'name','BarberFlowBR' UNION ALL SELECT 'commission','50' UNION ALL SELECT 'book_days','3' UNION ALL SELECT 'instagram','' UNION ALL SELECT 'late_mode','fee' UNION ALL SELECT 'late_hours','1' UNION ALL SELECT 'late_pct','50' UNION ALL SELECT 'address',COALESCE(address,'') FROM bf_settings WHERE id=1 UNION ALL SELECT 'phone',COALESCE(phone,'') FROM bf_settings WHERE id=1 UNION ALL SELECT 'sec_q',recovery_q FROM bf_settings WHERE id=1 AND COALESCE(recovery_q,'')<>'' UNION ALL SELECT 'sec_a','bf|'||recovery_a_hash FROM bf_settings WHERE id=1 AND COALESCE(recovery_a_hash,'')<>''"));
+  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) SELECT 'schedule',COALESCE(NULLIF(schedule_json,''),?) FROM bf_settings WHERE id=1").bind(JSON.stringify({ 2: [['15:00', '20:00']], 3: [['15:00', '20:00']], 4: [['10:00', '12:00'], ['15:00', '20:00']], 5: [['10:00', '20:00']], 6: [['10:00', '20:00']] })));
+  if (has('bf_services')) q.push(db.prepare("INSERT OR IGNORE INTO bp_services(id,name,price,duration,online,addon,description,photo) SELECT id,name,price,duration,COALESCE(online,1),0,CASE id WHEN 's1' THEN 'Corte a tu estilo' WHEN 's2' THEN 'Corte + arreglo de barba' WHEN 's4' THEN 'Mechas a tu estilo' WHEN 's5' THEN 'Color global' END,CASE id WHEN 's1' THEN 'static-corte' WHEN 's2' THEN 'static-cortebarba' WHEN 's4' THEN 'static-mechas' WHEN 's5' THEN 'static-global' END FROM bf_services"));
+  if (has('bf_clients')) q.push(db.prepare("INSERT OR IGNORE INTO bp_clients(id,name,whatsapp,visits,no_shows,total_spent,last_visit) SELECT id,name,whatsapp,COALESCE(visits,0),COALESCE(no_shows,0),COALESCE(total_spent,0),last_visit FROM bf_clients"));
+  if (has('bf_appointments')) q.push(db.prepare("INSERT OR IGNORE INTO bp_appts(id,client_id,staff_id,service_id,service_name,price,duration,date,time,kind,status,pay,amount,created_at) SELECT id,client_id,'t_owner',service_id,service_name,price,duration,date,substr(time,1,5),'turno',status,CASE WHEN status='done' THEN 'efectivo' END,CASE WHEN status='done' THEN price ELSE 0 END,COALESCE(created_at,CURRENT_TIMESTAMP) FROM bf_appointments WHERE status IN ('pending','done','cancelled','no_show') AND client_id IN (SELECT id FROM bp_clients)"));
+  if (has('bf_blocks')) q.push(db.prepare("INSERT OR IGNORE INTO bp_blocks(id,staff_id,d1,d2,t1,t2,note) SELECT id,NULL,date,date,CASE WHEN COALESCE(whole_day,0)=1 THEN NULL ELSE substr(start_time,1,5) END,CASE WHEN COALESCE(whole_day,0)=1 THEN NULL ELSE substr(end_time,1,5) END,reason FROM bf_blocks"));
+  if (has('bf_promotions')) q.push(db.prepare("INSERT OR IGNORE INTO bp_promos(id,title,pct,service_id,start,end,active,kind,message) SELECT id,name,discount_percent,NULLIF(REPLACE(REPLACE(REPLACE(REPLACE(service_ids,'[',''),']',''),'\"',''),' ',''),''),substr(starts_at,1,10),substr(ends_at,1,10),COALESCE(enabled,1),'pct',message FROM bf_promotions WHERE type='percent'"));
+  if (has('bf_push_subs')) {
+    q.push(db.prepare("INSERT OR IGNORE INTO bp_subs(id,role,ref,endpoint,p256dh,auth,created_at) SELECT id,'staff','t_owner',endpoint,p256dh,auth,created_at FROM bf_push_subs WHERE role<>'client'"));
+    if (has('bf_clients')) q.push(db.prepare("INSERT OR IGNORE INTO bp_subs(id,role,ref,endpoint,p256dh,auth,created_at) SELECT s.id,'client',substr(c.whatsapp,-10),s.endpoint,s.p256dh,s.auth,s.created_at FROM bf_push_subs s JOIN bf_clients c ON c.id=s.client_id WHERE s.role='client'"));
+  }
+  if (has('bf_notifications')) q.push(db.prepare("INSERT OR IGNORE INTO bp_notif(id,staff_id,kind,body,seen,created_at,pushed,title) SELECT id,'t_owner',CASE WHEN kind LIKE '%cancel%' THEN 'cancel' ELSE 'turno' END,body,seen,created_at,1,title FROM (SELECT * FROM bf_notifications ORDER BY created_at DESC LIMIT 60)"));
+  q.push(db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) VALUES('svc_v3','1'),('svc_v4','1'),('seed_media','1'),('migrado_v1',?)").bind(new Date().toISOString()));
+  await db.batch(q);
+  // Los turnos migrados ya pasaron por el viejo sistema: no se les mandan recordatorios ni avisos de golpe.
+  await db.prepare("UPDATE bp_appts SET reminded=1 WHERE id IN (SELECT id FROM bf_appointments)").run().catch(() => {});
+}
+
+// Subí este valor cada vez que agregues una tabla, columna, índice o dato inicial en init(): así se vuelve a correr una vez.
+const SCHEMA_V = 'v12-bf2';
+let ready = false;
+async function init(db) {
+  if (ready) return;
+  // Camino rápido: si la base ya está al día, una sola consulta alcanza (antes eran ~35 en cada arranque en frío).
+  if (await db.prepare("SELECT v FROM bp_settings WHERE k='schema_v'").first().then(r => !!r && r.v === SCHEMA_V, () => false)) { ready = true; return; }
+  await db.batch(SCHEMA.map(s => db.prepare(s)));
+  // v9: varios contactos pueden compartir WhatsApp (padre e hijo). SQLite no permite sacar un UNIQUE: se rearma la tabla (todo en una sola transacción) y antes queda una copia.
+  const cdef = await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='bp_clients'").first();
+  if (cdef && /whatsapp\s+TEXT\s+UNIQUE/i.test(cdef.sql)) {
+    const ddl = cdef.sql.replace(/whatsapp\s+TEXT\s+UNIQUE\s+NOT\s+NULL/i, 'whatsapp TEXT NOT NULL').replace(/CREATE TABLE\s+"?bp_clients"?/i, 'CREATE TABLE bp_clients_n');
+    await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS bk_20261028_clients AS SELECT * FROM bp_clients'), db.prepare('DROP TABLE IF EXISTS bp_clients_n'), db.prepare(ddl), db.prepare('INSERT INTO bp_clients_n SELECT * FROM bp_clients'), db.prepare('DROP TABLE bp_clients'), db.prepare('ALTER TABLE bp_clients_n RENAME TO bp_clients')]);
+  }
+  await db.prepare('CREATE INDEX IF NOT EXISTS bp_clients_w ON bp_clients(substr(whatsapp,-10))').run().catch(() => {});
+  await db.prepare("INSERT OR IGNORE INTO bp_clients(id,name,whatsapp) VALUES('c_mostrador','Venta en mostrador','mostrador')").run();
+  await db.prepare('ALTER TABLE bp_appts ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_sessions ADD COLUMN fin_until INTEGER NOT NULL DEFAULT 0').run().catch(() => {}); // PIN de Finanzas: hasta cuándo está desbloqueada esta sesión
+  // Sincronización con el sistema de Santi: de dónde viene el turno y su id/versión allá.
+  await db.prepare('ALTER TABLE bp_appts ADD COLUMN ext_src TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_appts ADD COLUMN ext_id TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_appts ADD COLUMN ext_rev INTEGER').run().catch(() => {});
+  await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS bp_appts_ext ON bp_appts(ext_src,ext_id) WHERE ext_src IS NOT NULL').run().catch(() => {});
+  await db.prepare('CREATE TABLE IF NOT EXISTS bp_tomb (ext_id TEXT PRIMARY KEY,t INTEGER NOT NULL)').run().catch(() => {});
+  // Un mismo cliente no puede tener dos turnos con el mismo barbero, día y hora (pendientes o hechos): cierra los duplicados por pedidos simultáneos. Si hubiera duplicados viejos, no se crea hasta borrarlos.
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS bp_appts_uq ON bp_appts(client_id,staff_id,date,time) WHERE kind='turno' AND status IN ('pending','done') AND ext_src IS NULL").run().catch(() => {});
+  // Cola de salida hacia el sistema de Santi: todo turno nuevo (o reasignado a alguien) del local; al enviar solo pasan los de Santi.
+  await db.prepare("CREATE TABLE IF NOT EXISTS bp_sync_out (appt_id TEXT PRIMARY KEY,estado TEXT NOT NULL DEFAULT 'pendiente',intentos INTEGER NOT NULL DEFAULT 0,proximo INTEGER NOT NULL DEFAULT 0,ultimo_error TEXT,t INTEGER NOT NULL DEFAULT 0)").run();
+  await db.prepare("CREATE TRIGGER IF NOT EXISTS bp_sync_ai AFTER INSERT ON bp_appts WHEN NEW.kind='turno' AND NEW.ext_src IS NULL AND NEW.staff_id<>'' BEGIN INSERT INTO bp_sync_out(appt_id,t) VALUES(NEW.id,CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)) ON CONFLICT(appt_id) DO UPDATE SET estado='pendiente',intentos=0,proximo=0,ultimo_error=NULL,t=excluded.t; END").run().catch(() => {});
+  await db.prepare("CREATE TRIGGER IF NOT EXISTS bp_sync_au AFTER UPDATE OF staff_id ON bp_appts WHEN NEW.kind='turno' AND NEW.ext_src IS NULL AND NEW.staff_id<>'' AND NEW.staff_id IS NOT OLD.staff_id BEGIN INSERT INTO bp_sync_out(appt_id,t) VALUES(NEW.id,CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)) ON CONFLICT(appt_id) DO UPDATE SET estado='pendiente',intentos=0,proximo=0,ultimo_error=NULL,t=excluded.t; END").run().catch(() => {});
+  // Avisos push: los avisos que ya existían se marcan como enviados para no mandar de golpe el historial viejo.
+  if (await db.prepare('ALTER TABLE bp_notif ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0').run().then(() => true, () => false)) await db.prepare('UPDATE bp_notif SET pushed=1').run();
+  await db.prepare('ALTER TABLE bp_notif ADD COLUMN title TEXT').run().catch(() => {});
+  await db.prepare('DROP TABLE IF EXISTS bp_push').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_promos ADD COLUMN message TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_clients ADD COLUMN notes TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_services ADD COLUMN description TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_services ADD COLUMN photo TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_services ADD COLUMN online INTEGER NOT NULL DEFAULT 1').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_services ADD COLUMN addon INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_services ADD COLUMN addon_to TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_appts ADD COLUMN extras TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_appts ADD COLUMN prod_total INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_appts ADD COLUMN prod_comm INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_expenses ADD COLUMN category TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_staff ADD COLUMN comm INTEGER').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_fees ADD COLUMN pay TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_expenses ADD COLUMN pay TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_products ADD COLUMN cost INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare('ALTER TABLE bp_items ADD COLUMN cost INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare("ALTER TABLE bp_promos ADD COLUMN kind TEXT NOT NULL DEFAULT 'pct'").run().catch(() => {});
+  const n = await db.prepare('SELECT COUNT(*) n FROM bp_staff').first();
+  if (!n.n) { // Primera vez: si hay datos de BarberFlowBR 1.0 (tablas bf_*) se migran; si no, datos de ejemplo
+    const had = new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'bf\\_%' ESCAPE '\\'").all()).results.map(x => x.name));
+    if (had.has('bf_settings') && (await db.prepare('SELECT COUNT(*) n FROM bf_settings').first()).n) await migrateV1(db, had);
+    else {
+      const q = [db.prepare('INSERT INTO bp_staff(id,name,role,pin_hash) VALUES(?,?,?,?)').bind('t_owner', 'Santi', 'owner', await hash('1234'))];
+      for (const [id, name, price, dur, desc, ph, add] of NEW_SERVICES)
+        q.push(db.prepare('INSERT INTO bp_services(id,name,price,duration,description,photo,addon) VALUES(?,?,?,?,?,?,?)').bind(id, name, price, dur, desc, 'static-' + ph, add));
+      q.push(db.prepare('INSERT INTO bp_settings(k,v) VALUES(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?),(?,?)').bind('name', 'BarberFlowBR', 'commission', '50', 'schedule', JSON.stringify({ 2: [['15:00', '20:00']], 3: [['15:00', '20:00']], 4: [['10:00', '12:00'], ['15:00', '20:00']], 5: [['10:00', '20:00']], 6: [['10:00', '20:00']] }), 'address', '', 'instagram', '', 'phone', '', 'book_days', '3', 'late_mode', 'fee', 'late_hours', '1', 'late_pct', '50'));
+      await db.batch(q);
+    }
+  }
+  await db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) VALUES('schema_v',?)").bind(SCHEMA_V).run();
+  ready = true;
+}
+
+const cfg = async db => Object.fromEntries((await db.prepare('SELECT k,v FROM bp_settings').all()).results.map(r => [r.k, r.v]));
+const who = async (req, db) => { const t = (req.headers.get('cookie') || '').match(/bp_s=([\w-]+)/)?.[1]; return t ? db.prepare('SELECT s.id,s.name,s.role FROM bp_sessions x JOIN bp_staff s ON s.id=x.staff_id WHERE x.token=? AND s.active=1').bind(t).first() : null; };
+
+const MIN = 60000, DN = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const ipOf = req => req.headers.get('cf-connecting-ip') || 'x';
+const norm = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const WEAK = ['0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '1234', '4321', '1212'];
+const pinRule = p => { if (!/^\d{4}$/.test(p)) throw err(400, 'El PIN tiene que ser de 4 números'); };
+const delApptRow = async (db, me, a) => { // borra un turno de cualquier estado y deja todo en orden (stock, caja del cliente, contadores)
+    const its = (await db.prepare('SELECT product_id,qty,held FROM bp_items WHERE appt_id=?').bind(a.id).all()).results, done = a.status === 'done';
+    await db.batch([
+      ...its.filter(i => i.held).map(i => db.prepare('UPDATE bp_products SET stock=stock+? WHERE id=?').bind(i.qty, i.product_id)),
+      db.prepare('DELETE FROM bp_items WHERE appt_id=?').bind(a.id),
+      db.prepare('DELETE FROM bp_sync_out WHERE appt_id=?').bind(a.id),
+      db.prepare('DELETE FROM bp_appts WHERE id=?').bind(a.id),
+      ...(done ? [db.prepare("UPDATE bp_clients SET visits=MAX(visits-1,0),total_spent=MAX(total_spent-?,0),last_visit=(SELECT MAX(date) FROM bp_appts WHERE client_id=? AND status='done' AND kind IN('turno','fila')) WHERE id=?").bind((a.amount || 0) + (a.prod_total || 0), a.client_id, a.client_id)] : []),
+      ...(a.status === 'no_show' ? [db.prepare('UPDATE bp_clients SET no_shows=MAX(no_shows-1,0) WHERE id=?').bind(a.client_id)] : [])]);
+    await audit(db, me, 'Borró un turno', `${a.cname} · ${fd(a.date)} ${a.time || ''} · ${a.service_name} · ${a.status}`);
+};
+const weakPin = async (db, id) => { const s = await db.prepare('SELECT pin_hash FROM bp_staff WHERE id=?').bind(id).first(); for (const p of ['1234', '1111', '2222', '3333', '4444']) if (s && s.pin_hash === await hash(p)) return true; return false; };
+// Límite de intentos: lockCheck corta si ya se llegó al máximo dentro de la ventana; lockHit suma un intento; lockClear lo borra.
+const LIMITS = false; // false = límite de intentos DESACTIVADO (PIN, recuperación, cambio de PIN y anti-spam de reservas). Poné true para reactivarlo. (PIN, recuperación, cambio de PIN y anti-spam de reservas). Poné true para reactivarlo.
+async function lockCheck(db, k, max, win) { if (!LIMITS) return; const r = await db.prepare('SELECT n,t FROM bp_limits WHERE k=?').bind(k).first(), left = r ? r.t + win - Date.now() : 0; if (r && left > 0 && r.n >= max) throw err(429, `Demasiados intentos. Probá de nuevo en ${Math.ceil(left / MIN)} min.`); }
+async function lockHit(db, k, win) { if (!LIMITS) return; const r = await db.prepare('SELECT n,t FROM bp_limits WHERE k=?').bind(k).first(); if (!r || Date.now() - r.t >= win) await db.prepare('INSERT OR REPLACE INTO bp_limits(k,n,t) VALUES(?,1,?)').bind(k, Date.now()).run(); else await db.prepare('UPDATE bp_limits SET n=n+1 WHERE k=?').bind(k).run(); }
+const lockClear = (db, k) => db.prepare('DELETE FROM bp_limits WHERE k=?').bind(k).run();
+async function spamCheck(req, db, B, kind) {
+  if (B.website) throw err(400, 'Solicitud inválida'); // campo trampa: las personas no lo ven
+  const k = 'book|' + await hash(ipOf(req));
+  await lockCheck(db, k, 15, 10 * MIN); await lockHit(db, k, 10 * MIN);
+  const w = String(B.whatsapp || '').replace(/\D/g, '').slice(-10);
+  if (kind === 'turno' && w.length >= 8) {
+    const pend = (await db.prepare("SELECT c.name n FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE substr(c.whatsapp,-10)=? AND a.kind='turno' AND a.status='pending' AND a.date>=?").bind(w, now().date).all()).results; // el tope de 3 es por persona (mismo nombre): un papá puede sacar turnos para su hijo con el mismo número
+    if (pend.filter(r => sameName(r.n, B.name)).length >= 3) throw err(429, 'Ya tenés 3 turnos reservados. Cancelá uno para sacar otro.');
+  }
+}
+async function dateOk(db, d) {
+  const n = now(), days = +(await cfg(db)).book_days || 3, max = new Date(n.date + 'T12:00:00Z'); max.setUTCDate(max.getUTCDate() + days - 1);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '') || d < n.date || d > max.toISOString().slice(0, 10)) throw err(400, 'Fecha inválida');
+}
+
+const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+const dateAdd = (d, k) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
+// Efectivo que debería haber en la caja un día cualquiera (turnos hechos en efectivo + cobros de cancelaciones − gastos en efectivo) y su cierre si ya existe.
+const cashDay = async (db, date) => {
+  const [a, f, o, c] = await db.batch([
+    db.prepare("SELECT COALESCE(SUM(amount+prod_total),0) t FROM bp_appts WHERE status='done' AND pay='efectivo' AND date=?").bind(date),
+    db.prepare("SELECT COALESCE(SUM(amount),0) t FROM bp_fees WHERE paid=1 AND COALESCE(pay,'efectivo')='efectivo' AND paid_date=?").bind(date),
+    db.prepare("SELECT COALESCE(SUM(amount),0) t FROM bp_expenses WHERE date=? AND pay='efectivo'").bind(date),
+    db.prepare('SELECT * FROM bp_cash WHERE date=?').bind(date)]);
+  const inn = a.results[0].t + f.results[0].t, out = o.results[0].t;
+  return { date, in: inn, out, expected: inn - out, closed: c.results[0] || null };
+};
+const cashDate = (B, n) => { const d = B.date ? String(B.date) : n.date; if (!isDate(d)) throw err(400, 'Elegí un día válido'); if (d > n.date) throw err(400, 'No se puede cerrar la caja de un día que todavía no llegó'); if (d < dateAdd(n.date, -90)) throw err(400, 'Solo se puede cerrar la caja de los últimos 90 días'); return d; };
+const isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || '');
+const addD = (d, k) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
+const fd = d => d.slice(8) + '/' + d.slice(5, 7);
+// Los turnos que quedaron pendientes de días anteriores pasan a "No se registró" (no cuentan como cobro ni como falta del cliente).
+
+const blocksFor = async (db, date, staff) => (await db.prepare('SELECT * FROM bp_blocks WHERE d1<=? AND d2>=? AND (staff_id IS NULL OR staff_id=?)').bind(date, date, staff).all()).results;
+const hits = (b, m, dur) => !b.t1 || (m < tm(b.t2) && tm(b.t1) < m + dur);
+async function conflicts(db, staff, date, time, dur, exclude) {
+  const m = tm(time), sch = JSON.parse((await cfg(db)).schedule), dow = new Date(date + 'T12:00:00Z').getUTCDay();
+  const busy = (await db.prepare("SELECT time,duration FROM bp_appts WHERE staff_id=? AND date=? AND kind='turno' AND status IN('pending','done') AND id!=?").bind(staff, date, exclude || '').all()).results;
+  return { overlap: busy.some(x => m < tm(x.time) + x.duration && tm(x.time) < m + dur), blocked: (await blocksFor(db, date, staff)).some(b => hits(b, m, dur)), outside: !(sch[dow] || []).some(([a, b]) => m >= tm(a) && m + dur <= tm(b)) };
+}
+// Choque con otro turno: siempre error. Bloqueo u horario fuera de atención: error "blando" que el panel puede confirmar con force.
+function slotRules(c, force) {
+  if (c.overlap) throw err(409, 'Ese barbero ya tiene un turno en ese horario');
+  if (!force && c.blocked) throw Object.assign(err(409, 'Ese horario está bloqueado.'), { soft: true });
+  if (!force && c.outside) throw Object.assign(err(409, 'Ese horario está fuera del horario de atención.'), { soft: true });
+}
+const notifyClient = async (env, db, wa, title, body) => { const w = String(wa || '').replace(/\D/g, '').slice(-10); if (w.length < 8) return; return pushToRef(env, db, 'client', w, { title, body, url: '/reservar/mis-turnos.html', tag: 'c' + Date.now() }); };
+
+const money = n => '$' + new Intl.NumberFormat('es-AR').format(Math.round(n || 0));
+async function summaryData(db, date) {
+  const one = (sql, ...a) => db.prepare(sql).bind(...a).first();
+  const d = await one("SELECT COUNT(CASE WHEN kind!='venta' THEN 1 END) n,COALESCE(SUM(amount+prod_total),0) t,COALESCE(SUM(CASE WHEN pay='efectivo' THEN amount+prod_total ELSE 0 END),0) ef,COALESCE(SUM(CASE WHEN pay='transferencia' THEN amount+prod_total ELSE 0 END),0) tr FROM bp_appts WHERE status='done' AND date=?", date);
+  const cnt = async st => (await one('SELECT COUNT(*) n FROM bp_appts WHERE status=? AND date=?', st, date)).n;
+  const open = (await one("SELECT COUNT(*) n FROM bp_appts WHERE status='pending' AND date=?", date)).n, tom = (await one("SELECT COUNT(*) n FROM bp_appts WHERE status='pending' AND kind='turno' AND date=?", addD(date, 1))).n;
+  const by = (await db.prepare("SELECT s.name,COUNT(CASE WHEN a.kind!='venta' THEN 1 END) n,SUM(a.amount+a.prod_total) t FROM bp_appts a JOIN bp_staff s ON s.id=a.staff_id WHERE a.status='done' AND a.date=? GROUP BY s.id ORDER BY t DESC").bind(date).all()).results;
+  const pu = await one("SELECT COALESCE(SUM(i.qty),0) u,COALESCE(SUM(i.qty*i.price),0) t FROM bp_items i JOIN bp_appts a ON a.id=i.appt_id WHERE a.status='done' AND a.date=?", date);
+  return { date, n: d.n, total: d.t, ef: d.ef, tr: d.tr, by, products: { u: pu.u, t: pu.t }, cancelled: await cnt('cancelled'), noShow: await cnt('no_show'), open, tomorrow: tom };
+}
+function summaryText(s) {
+  const L = [`Resumen del ${fd(s.date)}`, s.n ? `${s.n} servicio${s.n === 1 ? '' : 's'} · ${money(s.total)}` : 'Hoy no se registraron servicios'];
+  if (s.n) L.push(`Efectivo ${money(s.ef)} · Transferencia ${money(s.tr)}`);
+  if (s.by.length) L.push(s.by.map(x => `${x.name} ${x.n} (${money(x.t)})`).join(' · '));
+  if (s.products.u) L.push(`Productos: ${s.products.u} unidad${s.products.u === 1 ? '' : 'es'} · ${money(s.products.t)}`);
+  L.push(`Cancelados ${s.cancelled} · No asistió ${s.noShow} · Sin cerrar ${s.open}`);
+  L.push(`Mañana: ${s.tomorrow} turno${s.tomorrow === 1 ? '' : 's'}`);
+  return L.join('\n');
+}
+
+// Adicionales (ej. Tratamiento facial): se suman al servicio elegido, con su precio y su duración. Online solo los marcados como reservables.
+async function withExtras(db, s, ids, mainId, staff) {
+  ids = [...new Set(Array.isArray(ids) ? ids.filter(x => typeof x === 'string' && /^\w+$/.test(x)) : [])].slice(0, 5);
+  if (!ids.length) return { ...s, extras: [] };
+  const rows = (await db.prepare(`SELECT * FROM bp_services WHERE addon=1 ${staff ? '' : 'AND online=1'} AND id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results;
+  if (rows.length !== ids.length) throw err(400, 'Adicional inválido');
+  for (const r of rows) if (r.addon_to && !r.addon_to.split(',').includes(mainId)) throw err(400, `${r.name} no se puede sumar a ese servicio`);
+  return { ...s, name: s.name + ' + ' + rows.map(r => r.name).join(' + '), price: s.price + rows.reduce((t, r) => t + r.price, 0), duration: s.duration + rows.reduce((t, r) => t + r.duration, 0), extras: rows.map(r => ({ id: r.id, name: r.name, price: r.price, duration: r.duration })) };
+}
+const exJson = s => s.extras && s.extras.length ? JSON.stringify(s.extras) : null;
+async function pubSvc(db, id, guest, extras) { const s0 = await svcOf(db, id); return withExtras(db, two(s0, { guest }), extras, s0.id); }
+
+// ---- Productos y stock: el stock se descuenta al reservar y vuelve si el turno se cancela, el cliente no viene o queda "No se registró".
+const DEAD = "('cancelled','no_show','unrecorded')";
+const releaseDeadStmts = db => [
+  db.prepare(`UPDATE bp_products SET stock=stock+COALESCE((SELECT SUM(i.qty) FROM bp_items i JOIN bp_appts a ON a.id=i.appt_id WHERE i.product_id=bp_products.id AND i.held=1 AND a.status IN ${DEAD}),0) WHERE id IN (SELECT i.product_id FROM bp_items i JOIN bp_appts a ON a.id=i.appt_id WHERE i.held=1 AND a.status IN ${DEAD})`),
+  db.prepare(`UPDATE bp_items SET held=0 WHERE held=1 AND appt_id IN (SELECT id FROM bp_appts WHERE status IN ${DEAD})`)];
+const releaseDead = db => db.batch(releaseDeadStmts(db));
+const closeOldStmts = db => [db.prepare("UPDATE bp_appts SET status='unrecorded' WHERE status='pending' AND date<?").bind(now().date), ...releaseDeadStmts(db)];
+const closeOld = db => db.batch(closeOldStmts(db));
+// Lecturas (/boot, /agenda): el cierre pesado corre como mucho 1 vez cada 10 min por instancia (el cron ya lo hace igual).
+// Devuelve siempre 3 sentencias para no mover los índices de resultados; las "livianas" no leen filas.
+let lastClose = 0;
+const closeOldRead = db => { const t = Date.now(); if (t - lastClose < 600000) return [db.prepare('SELECT 1'), db.prepare('SELECT 1'), db.prepare('SELECT 1')]; lastClose = t; return closeOldStmts(db); };
+async function holdBack(db, apptId) { // un turno "No se registró" que en realidad se hizo: vuelve a descontar
+  const its = (await db.prepare('SELECT i.id,i.product_id,i.qty,p.track FROM bp_items i JOIN bp_products p ON p.id=i.product_id WHERE i.appt_id=? AND i.held=0').bind(apptId).all()).results;
+  for (const i of its) if (i.track) { await db.prepare('UPDATE bp_products SET stock=MAX(stock-?,0) WHERE id=?').bind(i.qty, i.product_id).run(); await db.prepare('UPDATE bp_items SET held=1 WHERE id=?').bind(i.id).run(); }
+}
+const prodSum = rows => rows.reduce((t, r) => t + r.qty * r.price, 0);
+const itemsText = rows => rows.map(r => `${r.qty} × ${r.name}`).join(', ');
+const itemStmts = (db, apptId, rows) => rows.map(r => db.prepare('INSERT INTO bp_items(id,appt_id,product_id,name,qty,price,comm_pct,held,cost) VALUES(?,?,?,?,?,?,?,?,?)').bind(uid('i'), apptId, r.product_id, r.name, r.qty, r.price, r.comm_pct, r.held, r.cost || 0));
+// Anti-duplicados: si el mismo pedido llega dos veces seguidas (doble toque, reintento, dos pestañas) devuelve el turno ya cargado en vez de crear otro.
+const dupAppt = async (db, wa, where, binds, secs, sts = "'pending'") => { const nm = wa && typeof wa === 'object' ? wa.name : null, w = wa && typeof wa === 'object' ? wa.wa : wa; const rows = (await db.prepare(`SELECT a.id,a.status,c.name cname FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE substr(c.whatsapp,-10)=? AND a.status IN (${sts}) ${secs ? "AND a.created_at >= datetime('now', ?)" : ''} AND ${where} LIMIT 20`).bind(String(w || '').replace(/\D/g, '').slice(-10), ...(secs ? [`-${secs} seconds`] : []), ...binds).all()).results; return (nm == null ? rows[0] : rows.find(r => sameName(r.cname, nm))) || null; }; // secs=0 → sin ventana de tiempo (cualquier turno ya cargado cuenta)
+const giveBack = async (db, rows) => { for (const r of rows) if (r.held) await db.prepare('UPDATE bp_products SET stock=stock+? WHERE id=?').bind(r.qty, r.product_id).run(); };
+const lowNotify = (ctx, env, db, low) => { for (const l of low) ctx.waitUntil(notifyStaff(env, db, null, `Quedan ${l.left} de ${l.name}`, 'stock')); };
+// Compara lo pedido contra lo que el turno ya tenía: reserva (o devuelve) solo la diferencia, y se deshace todo si algo falla.
+async function planItems(db, wanted, old, counter = false) {
+  const list = [], seen = new Set();
+  for (const x of Array.isArray(wanted) ? wanted : []) {
+    const id = String((x && x.id) || ''), q = Math.round(+(x && x.qty) || 0);
+    if (!id || q <= 0 || seen.has(id)) continue;
+    if (q > 10) throw err(400, 'Máximo 10 unidades por producto');
+    seen.add(id); list.push({ id, q });
+  }
+  if (list.length > 6) throw err(400, 'Demasiados productos distintos');
+  if (!list.length && !old.length) return { rows: [], low: [] };
+  const ids = [...new Set([...list.map(x => x.id), ...old.map(o => o.product_id)])];
+  const prods = Object.fromEntries((await db.prepare(`SELECT * FROM bp_products WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.map(p => [p.id, p]));
+  const oldBy = Object.fromEntries(old.map(o => [o.product_id, o])), applied = [], give = [], rows = [], low = [];
+  try {
+    for (const { id, q } of list) {
+      const p = prods[id], o = oldBy[id];
+      if (!p || (!p.active && !o && !counter)) throw err(400, 'Producto inválido');
+      if (counter && !o && !(p.price > 0)) throw err(400, `${p.name}: todavía no tiene precio. Cargalo en Ajustes → Productos`);
+      const held = o && o.held ? o.qty : 0, need = p.track ? q - held : 0;
+      if (need > 0) {
+        const r = await db.prepare('UPDATE bp_products SET stock=stock-? WHERE id=? AND stock>=?').bind(need, id, need).run();
+        if (!r.meta.changes) throw err(409, p.stock + held > 0 ? `Quedan solo ${p.stock + held} de ${p.name}` : `${p.name}: sin stock`);
+        applied.push([id, need]);
+        if (p.stock - need <= p.low && p.stock > p.low) low.push({ name: p.name, left: p.stock - need });
+      } else if (need < 0) give.push([id, -need]);
+      rows.push({ product_id: id, name: o ? o.name : p.name, qty: q, price: o ? o.price : p.price, comm_pct: o ? o.comm_pct : p.comm_pct, cost: o ? (o.cost || 0) : (p.cost || 0), held: p.track ? 1 : 0 });
+    }
+    for (const o of old) if (!seen.has(o.product_id) && o.held) give.push([o.product_id, o.qty]);
+    for (const [pid, d] of give) await db.prepare('UPDATE bp_products SET stock=stock+? WHERE id=?').bind(d, pid).run();
+  } catch (e) { for (const [pid, d] of applied) await db.prepare('UPDATE bp_products SET stock=stock+? WHERE id=?').bind(d, pid).run(); throw e; }
+  return { rows, low };
+}
+async function attachItems(db, appts) {
+  appts.forEach(a => { a.items = []; });
+  if (!appts.length) return;
+  const by = Object.fromEntries(appts.map(a => [a.id, a]));
+  for (const r of (await db.prepare(`SELECT appt_id,product_id,name,qty,price FROM bp_items WHERE appt_id IN (${appts.map(() => '?').join(',')})`).bind(...appts.map(a => a.id)).all()).results) by[r.appt_id].items.push({ product_id: r.product_id, name: r.name, qty: r.qty, price: r.price });
+}
+
+async function slots(db, date, svc, staff, extra = []) {
+  const cf0 = await cfg(db), sch = JSON.parse(cf0.schedule), step = [5, 10, 15, 20, 30, 60].includes(+cf0.slot_step) ? +cf0.slot_step : 15, n = now(), dow = new Date(date + 'T12:00:00Z').getUTCDay();
+  const busy = (await db.prepare("SELECT time,duration FROM bp_appts WHERE staff_id=? AND date=? AND kind='turno' AND status IN('pending','done')").bind(staff, date).all()).results;
+  const out = [], bl = await blocksFor(db, date, staff);
+  for (const [a, b] of sch[dow] || []) for (let m = tm(a); m + svc.duration <= tm(b); m += step) {
+    if (date === n.date && m <= n.min) continue;
+    if (busy.some(x => m < tm(x.time) + x.duration && tm(x.time) < m + svc.duration)) continue;
+    if (bl.some(b => hits(b, m, svc.duration))) continue;
+    if (extra.some(c => c < m + svc.duration && c + 15 > m)) continue;
+    out.push(hm(m));
+  }
+  return out;
+}
+// Contactos libres: un número puede tener todos los contactos que quieran (padre, hijo, etc.). Solo se reutiliza un contacto si se lo elige de la lista, o si se escribe exactamente el mismo nombre (sin importar mayúsculas, tildes ni espacios). Cualquier otro nombre crea un contacto nuevo, y "Es otra persona" lo fuerza aunque el nombre sea igual.
+const nrm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const sameName = (a, b) => { a = nrm(a); b = nrm(b); return !a || !b || a === b; };
+const canonWa = d => { d = String(d || '').replace(/\D/g, '').replace(/^00/, ''); if (d.length === 11 && d[0] === '0') d = d.slice(1); if (d.length === 10) return '549' + d; if (d.length === 12 && d.startsWith('54') && d[2] !== '9') return '549' + d.slice(2); if (d.length === 11 && d[0] === '9') return '54' + d; return d; };
+async function client(db, name, wa, bd, opts = {}) {
+  wa = canonWa(wa); name = String(name || '').trim().slice(0, 80);
+  if (!name) throw err(400, 'Ingresá tu nombre');
+  if (wa.length < 8) throw err(400, 'Ingresá un WhatsApp válido');
+  bd = /^\d{4}-\d{2}-\d{2}$/.test(bd || '') ? bd : null;
+  const rows = (await db.prepare('SELECT id,name FROM bp_clients WHERE substr(whatsapp,-10)=? ORDER BY visits DESC,rowid').bind(wa.slice(-10)).all()).results;
+  const c = (opts.id && rows.find(r => r.id === String(opts.id))) || (opts.fresh ? null : rows.find(r => sameName(r.name, name)));
+  if (c) { if (bd) await db.prepare('UPDATE bp_clients SET birthday=? WHERE id=?').bind(bd, c.id).run(); return c.id; }
+  const id = uid('c'); await db.prepare('INSERT INTO bp_clients(id,name,whatsapp,birthday) VALUES(?,?,?,?)').bind(id, name, wa, bd).run(); return id;
+}
+const promosNow = async db => { const n = now(), t = n.date + 'T' + hm(n.min); return (await db.prepare('SELECT * FROM bp_promos WHERE active=1 AND start<=? AND end>?').bind(t, t).all()).results; };
+const withPromo = (pr, s) => { const f = pr.filter(x => !x.service_id || x.service_id.split(',').includes(s.id)), m = Math.max(0, ...f.filter(x => x.kind !== '2x1').map(x => x.pct)); return { ...s, ...(m ? { orig: s.price, price: Math.round(s.price * (100 - m) / 100) } : {}), twofor: f.some(x => x.kind === '2x1') }; };
+const two = (s, B) => B.guest && s.twofor ? { ...s, name: s.name + ' (2x1 · 2 personas)', duration: s.duration * 2 } : s;
+const svcOf = async (db, id, promo = true) => { const s = await db.prepare('SELECT * FROM bp_services WHERE id=?').bind(id).first(); if (!s) throw err(400, 'Servicio inválido'); if (promo && (!s.online || s.addon)) throw err(400, 'Ese servicio no se puede reservar online'); return promo ? withPromo(await promosNow(db), s) : s; };
+const staffOk = async (db, id) => { const s = await db.prepare('SELECT id,name FROM bp_staff WHERE id=? AND active=1').bind(id).first(); if (!s) throw err(400, 'Barbero inválido'); return s; };
+// Fila general: no es de ningún barbero (staff_id vacío). Al cerrar el corte se indica de quién fue y recién ahí cuenta como un turno de ese barbero.
+async function queueInfo(db) {
+  const ahead = (await db.prepare("SELECT COUNT(*) n FROM bp_appts WHERE date=? AND kind='fila' AND status='pending'").bind(now().date).first()).n;
+  return { ahead, position: ahead + 1 };
+}
+const per = async (db, a, b) => Object.fromEntries((await db.prepare("SELECT staff_id s,COUNT(CASE WHEN kind!='venta' THEN 1 END) n,COALESCE(SUM(amount),0) sv,COALESCE(SUM(prod_total),0) p,COALESCE(SUM(prod_comm),0) pc FROM bp_appts WHERE status='done' AND date BETWEEN ? AND ? GROUP BY staff_id").bind(a, b).all()).results.map(r => [r.s, r]));
+const periods = async db => { const d = now().date, r = rng(d); return Promise.all([per(db, d, d), per(db, r.w, d), per(db, r.m, d)]); };
+const pack = (role, pct, rows, id) => Object.fromEntries(['today', 'week', 'month'].map((k, i) => { const x = rows[i][id] || { n: 0, sv: 0, p: 0, pc: 0 }; return [k, { n: x.n, t: x.sv + x.p, s: x.sv, p: x.p, c: role === 'owner' ? 0 : Math.round(x.sv * pct / 100) + x.pc }]; }));
+const PER_SQL = "SELECT staff_id s,COUNT(CASE WHEN kind!='venta' THEN 1 END) n,COALESCE(SUM(amount),0) sv,COALESCE(SUM(prod_total),0) p,COALESCE(SUM(prod_comm),0) pc FROM bp_appts WHERE status='done' AND date BETWEEN ? AND ? GROUP BY staff_id";
+const periodStmts = db => { const d = now().date, r = rng(d); return [[d, d], [r.w, d], [r.m, d]].map(x => db.prepare(PER_SQL).bind(...x)); };
+const perMap = r => Object.fromEntries(r.results.map(x => [x.s, x]));
+const WEAK_PINS = ['1234', '1111', '2222', '3333', '4444'];
+let weakH = null;
+const weakHashes = () => weakH || (weakH = Promise.all(WEAK_PINS.map(hash)));
+const ITEM_COLS = 'i.appt_id,i.product_id,i.name,i.qty,i.price';
+function attachRows(appts, rows) { // mismo resultado que attachItems pero con las filas ya leídas en el mismo viaje a D1
+  appts.forEach(a => { a.items = []; });
+  const by = Object.fromEntries(appts.map(a => [a.id, a]));
+  for (const r of rows) if (by[r.appt_id]) by[r.appt_id].items.push({ product_id: r.product_id, name: r.name, qty: r.qty, price: r.price });
+}
+// Sesión + ajustes en un solo viaje a D1.
+async function whoCfg(req, db) {
+  const t = (req.headers.get('cookie') || '').match(/bp_s=([\w-]+)/)?.[1];
+  if (!t) return [null, null];
+  const [a, b] = await db.batch([db.prepare('SELECT s.id,s.name,s.role FROM bp_sessions x JOIN bp_staff s ON s.id=x.staff_id WHERE x.token=? AND s.active=1').bind(t), db.prepare('SELECT k,v FROM bp_settings')]);
+  return [a.results[0] || null, Object.fromEntries(b.results.map(r => [r.k, r.v]))];
+}
+async function meData(db, me, st, n) {
+  const owner = me.role === 'owner', dayQ = "FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE (a.staff_id=? OR (a.kind='fila' AND a.staff_id='')) AND a.date=? AND a.status!='cancelled'";
+  const r = await db.batch([
+    ...closeOldRead(db),
+    db.prepare("SELECT COUNT(*) n,MAX(date) d FROM bp_appts WHERE status='unrecorded' AND date>=?" + (owner ? '' : ' AND staff_id=?')).bind(...(owner ? [addD(n.date, -14)] : [addD(n.date, -14), me.id])),
+    db.prepare("SELECT a.id,a.kind,a.staff_id,a.time,a.service_id,a.service_name,a.price,a.amount,a.status,a.created_at,a.extras,a.pay,c.id client_id,c.notes,(SELECT COALESCE(SUM(f.amount),0) FROM bp_fees f WHERE f.client_id=c.id AND f.paid=0) debt,c.name cname,c.whatsapp,c.birthday,c.last_visit,c.visits,(SELECT p.service_name FROM bp_appts p WHERE p.client_id=a.client_id AND p.status='done' ORDER BY p.date DESC,p.rowid DESC LIMIT 1) last_service " + dayQ + ' ORDER BY a.created_at').bind(me.id, n.date),
+    db.prepare(`SELECT ${ITEM_COLS} FROM bp_items i WHERE i.appt_id IN (SELECT a.id ${dayQ}) ORDER BY i.rowid`).bind(me.id, n.date),
+    db.prepare('SELECT id,name,description,price,stock,track,active' + (owner ? ',low,comm_pct,photo,cost' : '') + ' FROM bp_products ORDER BY active DESC,name'),
+    db.prepare('SELECT COUNT(*) n FROM bp_notif WHERE staff_id=? AND seen=0').bind(me.id),
+    db.prepare('SELECT pin_hash,comm FROM bp_staff WHERE id=?').bind(me.id),
+    db.prepare('SELECT * FROM bp_services ORDER BY price'),
+    ...periodStmts(db)]);
+  const day = r[4].results; day.forEach(a => { a.cumple = !!a.birthday && a.birthday.slice(5) === n.date.slice(5); }); attachRows(day, r[5].results);
+  const sr = r[8].results[0], weak = !!sr && (await weakHashes()).includes(sr.pin_hash);
+  return { me, products: r[6].results, notif: r[7].results[0].n, unrec: r[3].results[0], weak, today: n.date, day, earn: pack(me.role, (sr && sr.comm) ?? +st.commission, [perMap(r[10]), perMap(r[11]), perMap(r[12])], me.id), logo: st.logo || null, services: r[9].results };
+}
+
+async function mine(db, me, id) {
+  const a = await db.prepare('SELECT * FROM bp_appts WHERE id=?').bind(id).first();
+  if (!a || (me.role !== 'owner' && a.staff_id !== me.id && !(a.kind === 'fila' && !a.staff_id))) throw err(404, 'Turno no encontrado');
+  if (!['pending', 'unrecorded'].includes(a.status)) throw err(409, 'Ese turno ya fue cerrado');
+  return a;
+}
+
+// ═══════════════ Avisos push (Web Push: VAPID + cifrado aes128gcm, RFC 8291/8292) ═══════════════
+// Mismo sistema que Melly Barber y BarberFlowBR. Secrets: VAPID_PUBLIC, VAPID_PRIVATE (JWK en una línea) y VAPID_SUBJECT.
+// Cada aviso del equipo se guarda en bp_notif con UNA fila por destinatario (el barbero del turno + los dueños) y pushed=0;
+// la bandeja de salida (flushPush) lo manda solo a los celulares de ese destinatario, una sola vez.
 const PUSH_HOSTS = /^(fcm\.googleapis\.com|android\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|updates-autopush\.(prod|stage)\.mozaws\.net|web\.push\.apple\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/i;
 const pushEnc = s => new TextEncoder().encode(s);
 const b64u = {
-  enc(buf){ const b=new Uint8Array(buf); let s=''; for(const x of b) s+=String.fromCharCode(x); return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); },
-  dec(str){ let s=String(str).replace(/-/g,'+').replace(/_/g,'/'); s+='='.repeat((4-s.length%4)%4); const bin=atob(s); const out=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i); return out; }
+  enc(buf) { const b = new Uint8Array(buf); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+  dec(str) { let s = String(str).replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4); const bin = atob(s), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; },
 };
-function concatBytes(...parts){ const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0)); let o=0; for(const p of parts){ out.set(p,o); o+=p.length; } return out; }
-async function hkdf(salt,ikm,info,length){
-  const key=await crypto.subtle.importKey('raw',ikm,'HKDF',false,['deriveBits']);
-  return new Uint8Array(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt,info},key,length*8));
+const concatBytes = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+async function hkdf(salt, ikm, info, length) {
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, key, length * 8));
 }
-// Cifra el mensaje para el navegador destino. `opts` (par de claves y salt) existe solo para pruebas.
-async function pushEncrypt(sub,payloadBytes,opts={}){
-  const uaPublic=b64u.dec(sub.p256dh), authSecret=b64u.dec(sub.auth);
-  const as=opts.keyPair||await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
-  const asPublic=new Uint8Array(await crypto.subtle.exportKey('raw',as.publicKey));
-  const uaKey=await crypto.subtle.importKey('raw',uaPublic,{name:'ECDH',namedCurve:'P-256'},false,[]);
-  const shared=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:uaKey},as.privateKey,256));
-  const ikm=await hkdf(authSecret,shared,concatBytes(pushEnc('WebPush: info\0'),uaPublic,asPublic),32);
-  const salt=opts.salt||crypto.getRandomValues(new Uint8Array(16));
-  const cek=await hkdf(salt,ikm,pushEnc('Content-Encoding: aes128gcm\0'),16);
-  const nonce=await hkdf(salt,ikm,pushEnc('Content-Encoding: nonce\0'),12);
-  const aes=await crypto.subtle.importKey('raw',cek,'AES-GCM',false,['encrypt']);
-  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},aes,concatBytes(payloadBytes,new Uint8Array([2]))));
-  return concatBytes(salt,new Uint8Array([0,0,0x10,0]),new Uint8Array([asPublic.length]),asPublic,cipher);
+async function pushEncrypt(sub, payloadBytes) {
+  const uaPublic = b64u.dec(sub.p256dh), authSecret = b64u.dec(sub.auth);
+  const as = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', as.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', uaPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, as.privateKey, 256));
+  const ikm = await hkdf(authSecret, shared, concatBytes(pushEnc('WebPush: info\0'), uaPublic, asPublic), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, pushEnc('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf(salt, ikm, pushEnc('Content-Encoding: nonce\0'), 12);
+  const aes = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aes, concatBytes(payloadBytes, new Uint8Array([2]))));
+  return concatBytes(salt, new Uint8Array([0, 0, 0x10, 0]), new Uint8Array([asPublic.length]), asPublic, cipher);
 }
-const vapidCache={keyFor:null,key:null,jwt:new Map()};
-async function vapidPrivateKey(env){
-  if(vapidCache.key&&vapidCache.keyFor===env.VAPID_PRIVATE_KEY) return vapidCache.key;
-  const pub=b64u.dec(env.VAPID_PUBLIC_KEY);
-  const key=await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256',d:env.VAPID_PRIVATE_KEY,x:b64u.enc(pub.slice(1,33)),y:b64u.enc(pub.slice(33,65)),ext:true},{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
-  vapidCache.key=key; vapidCache.keyFor=env.VAPID_PRIVATE_KEY; vapidCache.jwt.clear();
+const vapidCache = { keyFor: null, key: null, jwt: new Map() };
+async function vapidPrivateKey(env) {
+  if (vapidCache.key && vapidCache.keyFor === env.VAPID_PRIVATE) return vapidCache.key;
+  const raw = String(env.VAPID_PRIVATE).trim(), pub = b64u.dec(env.VAPID_PUBLIC);
+  const jwk = raw.startsWith('{') ? JSON.parse(raw) : { kty: 'EC', crv: 'P-256', d: raw, x: b64u.enc(pub.slice(1, 33)), y: b64u.enc(pub.slice(33, 65)), ext: true };
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  vapidCache.key = key; vapidCache.keyFor = env.VAPID_PRIVATE; vapidCache.jwt.clear();
   return key;
 }
-async function vapidJWT(env,audience){
-  const now=Math.floor(Date.now()/1000), hit=vapidCache.jwt.get(audience);
-  if(hit&&hit.exp-now>3600) return hit.jwt;
-  const exp=now+12*3600;
-  const head=b64u.enc(pushEnc(JSON.stringify({typ:'JWT',alg:'ES256'})));
-  const claims=b64u.enc(pushEnc(JSON.stringify({aud:audience,exp,sub:env.VAPID_SUBJECT||'mailto:admin@barberflowbr.com'})));
-  const sig=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},await vapidPrivateKey(env),pushEnc(`${head}.${claims}`)));
-  const jwt=`${head}.${claims}.${b64u.enc(sig)}`;
-  vapidCache.jwt.set(audience,{jwt,exp});
+async function vapidJWT(env, audience) {
+  const t = Math.floor(Date.now() / 1000), hit = vapidCache.jwt.get(audience);
+  if (hit && hit.exp - t > 3600) return hit.jwt;
+  const exp = t + 12 * 3600, head = b64u.enc(pushEnc(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))), claims = b64u.enc(pushEnc(JSON.stringify({ aud: audience, exp, sub: env.VAPID_SUBJECT || 'mailto:admin@example.com' })));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await vapidPrivateKey(env), pushEnc(`${head}.${claims}`)));
+  const jwt = `${head}.${claims}.${b64u.enc(sig)}`;
+  vapidCache.jwt.set(audience, { jwt, exp });
   return jwt;
 }
-function pushReady(env){ return !!(env&&env.DB&&env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY); }
-async function sendWebPush(env,sub,payload,ttl=86400){
-  const audience=new URL(sub.endpoint).origin;
-  const body=await pushEncrypt(sub,pushEnc(JSON.stringify(payload)));
-  const res=await fetch(sub.endpoint,{method:'POST',headers:{
-    'Authorization':`vapid t=${await vapidJWT(env,audience)}, k=${env.VAPID_PUBLIC_KEY}`,
-    'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream','TTL':String(ttl),'Urgency':'high'
-  },body});
+const pushReady = env => !!(env && env.DB && env.VAPID_PUBLIC && env.VAPID_PRIVATE);
+async function sendWebPush(env, sub, payload, ttl = 86400) {
+  const body = await pushEncrypt(sub, pushEnc(JSON.stringify(payload)));
+  const res = await fetch(sub.endpoint, { method: 'POST', headers: { Authorization: `vapid t=${await vapidJWT(env, new URL(sub.endpoint).origin)}, k=${env.VAPID_PUBLIC}`, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(ttl), Urgency: 'high' }, body });
   return res.status;
 }
-function cleanSub(s){
-  const endpoint=String(s?.endpoint||''), p256dh=String(s?.keys?.p256dh||''), auth=String(s?.keys?.auth||'');
-  let u; try{ u=new URL(endpoint); }catch{ return null; }
-  if(u.protocol!=='https:'||!PUSH_HOSTS.test(u.hostname)||endpoint.length>700) return null;
-  try{ if(b64u.dec(p256dh).length!==65||b64u.dec(auth).length<16) return null; }catch{ return null; }
-  return {endpoint,p256dh,auth};
+function cleanSub(s) {
+  const endpoint = String(s?.endpoint || ''), p256dh = String(s?.keys?.p256dh || ''), auth = String(s?.keys?.auth || '');
+  let u; try { u = new URL(endpoint); } catch { return null; }
+  if (u.protocol !== 'https:' || !PUSH_HOSTS.test(u.hostname) || endpoint.length > 700) return null;
+  try { if (b64u.dec(p256dh).length !== 65 || b64u.dec(auth).length < 16) return null; } catch { return null; }
+  return { endpoint, p256dh, auth };
 }
-async function saveSub(db,role,clientId,sub){
-  await db.prepare(`INSERT INTO bf_push_subs(id,role,client_id,endpoint,p256dh,auth) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint,role,client_id) DO UPDATE SET p256dh=excluded.p256dh,auth=excluded.auth`).bind(uid('ps'),role,clientId||'',sub.endpoint,sub.p256dh,sub.auth).run();
+// role 'staff' (ref = id del barbero/dueño) o 'client' (ref = últimos 10 dígitos del WhatsApp).
+// Un celular le pertenece a UNA sola persona de equipo a la vez: si otro entra y activa los avisos, se los quita al anterior.
+async function saveSub(db, role, ref, sub) {
+  const q = [];
+  if (role === 'staff') q.push(db.prepare("DELETE FROM bp_subs WHERE endpoint=? AND role='staff' AND ref!=?").bind(sub.endpoint, ref));
+  else q.push(db.prepare("DELETE FROM bp_subs WHERE endpoint=? AND role='client' AND ref!=?").bind(sub.endpoint, ref));
+  q.push(db.prepare('INSERT INTO bp_subs(id,role,ref,endpoint,p256dh,auth) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint,role,ref) DO UPDATE SET p256dh=excluded.p256dh,auth=excluded.auth').bind(uid('ps'), role, ref, sub.endpoint, sub.p256dh, sub.auth));
+  await db.batch(q);
 }
-// Envía a todos los dispositivos de un rol ('admin' o 'client'+id). Devuelve cuántos lo recibieron.
-async function pushToRole(env,role,clientId,payload,ttl=86400){
-  const subs=(await env.DB.prepare('SELECT id,endpoint,p256dh,auth FROM bf_push_subs WHERE role=? AND client_id=?').bind(role,clientId||'').all()).results||[];
-  let ok=0;
-  await Promise.all(subs.map(async s=>{
-    try{
-      const st=await sendWebPush(env,s,payload,ttl);
-      if(st>=200&&st<300) ok++;
-      else if(st===404||st===410) await env.DB.prepare('DELETE FROM bf_push_subs WHERE id=?').bind(s.id).run();
-      else console.error('PUSH_STATUS',st,new URL(s.endpoint).hostname);
-    }catch(e){ console.error('PUSH_SEND_ERROR',String(e?.message||e)); }
+async function pushToRef(env, db, role, ref, payload, ttl = 86400) {
+  if (!pushReady(env) || !ref) return 0;
+  const subs = (await db.prepare('SELECT id,endpoint,p256dh,auth FROM bp_subs WHERE role=? AND ref=?').bind(role, ref).all()).results || [];
+  let ok = 0;
+  await Promise.all(subs.map(async s => {
+    try {
+      const st = await sendWebPush(env, s, payload, ttl);
+      if (st >= 200 && st < 300) ok++;
+      else if (st === 404 || st === 410) await db.prepare('DELETE FROM bp_subs WHERE id=?').bind(s.id).run();
+      else console.error('PUSH_STATUS', st, new URL(s.endpoint).hostname);
+    } catch (e) { console.error('PUSH_SEND_ERROR', String(e?.message || e)); }
   }));
   return ok;
 }
-// Bandeja de salida: cada aviso guardado en bf_notifications / bf_client_notifications con pushed=0 se envía una sola vez
-// (pushed: 0 pendiente · 2 enviándose · 1 listo). El "reclamo" es atómico, así que dos ejecuciones simultáneas no lo duplican.
-async function flushPush(env){
-  if(!pushReady(env)) return 0;
-  const db=env.DB; let sent=0;
-  // Los avisos de hace más de 2 horas ya no sirven (se descartan). Los que quedaron "enviándose" por más de 5 minutos
-  // (una ejecución que se cortó a mitad de camino) vuelven a la cola.
+const PUSH_TITLE = { turno: 'Turno nuevo', cancel: 'Turno cancelado', stock: 'Poco stock', resumen: 'Resumen del día' };
+// Bandeja de salida (pushed: 0 pendiente · 2 enviándose · 1 listo). El reclamo es atómico: dos ejecuciones a la vez no duplican el aviso.
+async function flushPush(env) {
+  if (!pushReady(env)) return 0;
+  const db = env.DB; let sent = 0;
   await db.batch([
-    db.prepare(`UPDATE bf_notifications SET pushed=1 WHERE pushed=0 AND created_at<datetime('now','-2 hours')`),
-    db.prepare(`UPDATE bf_client_notifications SET pushed=1 WHERE pushed=0 AND created_at<datetime('now','-2 hours')`),
-    db.prepare(`UPDATE bf_notifications SET pushed=0 WHERE pushed=2 AND created_at<datetime('now','-5 minutes') AND created_at>=datetime('now','-2 hours')`),
-    db.prepare(`UPDATE bf_client_notifications SET pushed=0 WHERE pushed=2 AND created_at<datetime('now','-5 minutes') AND created_at>=datetime('now','-2 hours')`)
+    db.prepare("UPDATE bp_notif SET pushed=1 WHERE pushed=0 AND created_at<datetime('now','-2 hours')"),
+    db.prepare("UPDATE bp_notif SET pushed=0 WHERE pushed=2 AND created_at<datetime('now','-5 minutes') AND created_at>=datetime('now','-2 hours')"),
   ]);
-  const admin=(await db.prepare(`SELECT id,kind,title,body FROM bf_notifications WHERE pushed=0 ORDER BY created_at LIMIT 4`).all()).results||[];
-  for(const n of admin){
-    const claim=await db.prepare(`UPDATE bf_notifications SET pushed=2 WHERE id=? AND pushed=0`).bind(n.id).run();
-    if(Number(claim?.meta?.changes||0)!==1) continue;
-    try{
-      // Lo que Santi hace desde Gestión (admin_cancel) queda en su lista de avisos pero no le llega como push a sí mismo.
-      if(n.kind!=='admin_cancel') sent+=await pushToRole(env,'admin','',{title:n.title,body:n.body,url:'/gestion/',tag:n.id},n.kind==='reminder'?1800:86400);
-    }catch(e){ console.error('PUSH_ADMIN_ERROR',String(e?.message||e)); }
-    await db.prepare('UPDATE bf_notifications SET pushed=1 WHERE id=?').bind(n.id).run();
-  }
-  const clients=(await db.prepare(`SELECT id,client_id,kind,title,body FROM bf_client_notifications WHERE pushed=0 ORDER BY created_at LIMIT 4`).all()).results||[];
-  for(const n of clients){
-    const claim=await db.prepare(`UPDATE bf_client_notifications SET pushed=2 WHERE id=? AND pushed=0`).bind(n.id).run();
-    if(Number(claim?.meta?.changes||0)!==1) continue;
-    try{ sent+=await pushToRole(env,'client',n.client_id,{title:n.title,body:n.body,url:'/reservar/',tag:n.id},n.kind==='reminder'?1800:86400); }
-    catch(e){ console.error('PUSH_CLIENT_ERROR',String(e?.message||e)); }
-    await db.prepare('UPDATE bf_client_notifications SET pushed=1 WHERE id=?').bind(n.id).run();
+  const list = (await db.prepare('SELECT id,staff_id,kind,body,title FROM bp_notif WHERE pushed=0 ORDER BY created_at LIMIT 20').all()).results || [];
+  for (const n of list) {
+    const claim = await db.prepare('UPDATE bp_notif SET pushed=2 WHERE id=? AND pushed=0').bind(n.id).run();
+    if (Number(claim?.meta?.changes || 0) !== 1) continue;
+    try {
+      const body = n.kind === 'resumen' ? n.body.replace(/\n/g, ' · ').slice(0, 140) : n.body;
+      sent += await pushToRef(env, db, 'staff', n.staff_id, { title: n.title || PUSH_TITLE[n.kind] || 'BarberFlowBR', body, url: '/gestion/', tag: n.id }, n.kind === 'reminder' ? 1800 : 86400);
+    } catch (e) { console.error('PUSH_STAFF_ERROR', String(e?.message || e)); }
+    await db.prepare('UPDATE bp_notif SET pushed=1 WHERE id=?').bind(n.id).run();
   }
   return sent;
 }
-// Recordatorio: turnos pendientes que empiezan dentro de la próxima hora y todavía no avisamos (una sola vez por turno).
-async function createReminders(db){
-  const t=today(), tomorrow=new Date(Date.parse(`${t}T12:00:00Z`)+86400000).toISOString().slice(0,10);
-  const rs=(await db.prepare(`SELECT a.id,a.date,a.time,a.service_name,a.client_id,c.name FROM bf_appointments a JOIN bf_clients c ON c.id=a.client_id WHERE a.status='pending' AND a.reminded_at IS NULL AND a.date IN (?,?) ORDER BY a.date,a.time`).bind(t,tomorrow).all()).results||[];
-  if(!rs.length) return 0;
-  const st=await settings(db); let made=0;
-  for(const a of rs){
-    const hm=String(a.time).slice(0,5);
-    const left=(Date.parse(`${a.date}T${hm}:00-03:00`)-Date.now())/60000;
-    if(!(left>0&&left<=61)) continue;
-    const cuando=Math.round(left)>=55?'en 1 hora':`en ${Math.max(1,Math.round(left))} min`;
-    // Un solo lote atómico. Los ids son fijos por turno (nrem_/cnrem_ + id del turno): aunque dos ejecuciones del cron
-    // coincidan, o una se repita tras un error, el aviso se crea UNA sola vez (INSERT OR IGNORE).
-    const res=await db.batch([
-      // Para Santi el recordatorio llega solo como push (seen=1: no ensucia su lista de avisos).
-      db.prepare(`INSERT OR IGNORE INTO bf_notifications(id,kind,title,body,seen,pushed) SELECT ?,?,?,?,1,0 WHERE EXISTS(SELECT 1 FROM bf_appointments WHERE id=? AND status='pending')`).bind('nrem_'+a.id,'reminder',`Turno ${cuando}`,`${a.name} · ${a.service_name} · ${hm}`,a.id),
-      db.prepare(`INSERT OR IGNORE INTO bf_client_notifications(id,client_id,kind,title,body,pushed) SELECT ?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM bf_appointments WHERE id=? AND status='pending')`).bind('cnrem_'+a.id,a.client_id,'reminder',`Tu turno es ${cuando}`,`${a.service_name} · ${a.date===t?'hoy':'mañana'} a las ${hm} · ${st.address}`,a.id),
-      db.prepare(`UPDATE bf_appointments SET reminded_at=CURRENT_TIMESTAMP WHERE id=? AND reminded_at IS NULL`).bind(a.id)
-    ]);
-    if(Number(res?.[0]?.meta?.changes||0)===1) made++;
-  }
-  return made;
-}
-async function runScheduled(env){
-  const db=env.DB; if(!db) return;
-  await dbInitOnce(db); await rolloverOnce(db);
-  await createReminders(db);
-  { const t0=today(); await healSlots(db,t0,new Date(new Date(t0+'T12:00:00Z').getTime()+3*864e5).toISOString().slice(0,10)); }
-  await flushPush(env);
-  await syncFlush(env,db).catch(e=>console.error('SYNC_FLUSH_ERROR',String(e?.message||e)));
-}
-const BADGE_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAdCklEQVR42u1debyVVdV+znAvXEBA7lVBmUIIBAkUJZGynE3SnLXJzCk1hyzSPlNTM7XULy1QNDUBG4ycKktNDDVFIRlCGQRkEhkEmZV7z7C+P3z27z4s93vOgctkX+/vd35net+997vW2ms9a9j7TZkZ/nvsuCP7MRlnCkBaPoejyFcKQIa/mXvt3De2E86AQOwUCVgoc36mxDnKmMCs/zKgBCGRQMw9AHQG0AXAngDaAlgO4K8AFgLYF8BxAOYDWAbgHQCLAaxLYEhhZ5kd2R0s6UqEQPhdAPQD8GkAAwD0BdADQLNIG6sBfAvAEwB6A7hJ1NAyAHMATAHwEoBXAcwDkK9g5vxHz4AghXn5ngVwGoAvAvgsgL3cNe+SMc3lOgNQxfeDAEwA8BqA/vw/Hen7ZQCPA/gtZ0ha1FKGn7cvQcxse71SZpaR723NrLWZpc0sa2a3WeNRNLMPzCxnZiPNrIWZ9TCzCfyvwPNyfJ/INs+U34tmljezBjN71MzmS/vvmdnlvKa5G2dmO9JkuzFAb2pPM7vZzGbxc/i9xsxWkHBFIe4IOedo/pYXYgZm9DKzOhLcXBsnmVkrMxvL84v8fbiZNTOzB83syzLOFAVjm9MmvZ3UTQFAKwDXUif/AMC/aSyDHcoBWBWxDYqMpgNoYJsm6AYAPgdgBYC5oqLCcQiA9QC+wj4MQD2AiwCcD2A41dJEAF/m/0X2k9qWBEpv47YDjDwewL8AXA+gjnr8ed5cqsx4ckKQDSTkRzQp200BeF0YE9ruxs/LAPyR/aQ5jjtorO8EsB8Z8Q+CgICW0h83BqRIgDYA7iNK6ckbzlPq1zkpraKR9YcileYAahL6W8j2prvfAwOCb/Giu/c0BeNmzq48gM8TOd3IsRYFJu/0DEjLtJ8M4BwSscibCUSpddc1E6jpvd0wU/YlAwr8XmCbwScAgJnSRminM32JNNWeqjUDcCrbmMj2GvjfDwGMIwwubAvYnt7KbSmB15N4eUqP76uX+948AeunJKxwpfyeF+j4dQAr+ftcd29GCFtHIu4pvwcmtQfQDsCjcm2KfQzmbDhO+tzpGJARYgfpnATgLTJlNYD3nXT3cUa0OYDqSNtr+H4vgMNEHWQBLKXv8IxI5xIAG6WfoOZOBfAlAD8W4pvMzgYAY51XnuU97QbgTwC+y/PTW804bwUoleX73mb2YzPbj9/bmdlywr3RZvaCw+7LzWwXaaeXwEOFly+a2XiBnwUzW2lm19OXCDA3Jbh+kWuj3HE3r21pZm87qPs6/w/HTyJ97jA/IBD/FDo3RscJZvZZGfRXzewu5ySZmQ2QtvqXIVJe8P0qM7vPzLrz2rTgd9BhC9eEvt42s2nCmAKds6/zmmq+P+oE5X0z29XMrpI2P+EczB3iB4Tp+W0AY4h48gITB8q5rwg8VGTT39kAVRnhfT7hZ1pUR1sa99cADKIKSYtKfccZcTAO1A/AFRKCqAXwBQb5Gtj2eDfOGgCHM870I6qnI+g/7N5UmJpuIvEvAzCMAw0oYTLP+TTfV5CIMyN9Hiifqx3hA5PGADhRoK36B60BPEJCqO6eL22lBYo2B3ArgJ9xrC3oeP2ToMDoKKofE4QpA+AG9ncihWIcDXxxS2mZbgLxz6MTE4xuFYkyViAjALzBc+YJvAsGbIB8rol4sKAB/DuAx1wEM/TXAcBtzvGaHxl3HaFohoZ4OcfSAKAj268hA953tNmf/VYDOJOMfI19P5UAn7cJAwLxjwUwQhBBgIkTSOiufIEDBRHLkggU7eBUkD+q2ceVgm5MmFAA8DVKaT1/X+R8gSLb6cTz1wP4s9Agx7FczcjrAudl9yFzGsic75MWIwEcDOB3MttS24oBIYS8L4AnpbOU3OxIfu4rEv0az/0AwFS5qSLjQ59yMyDGgCKA2QDuZluFiK/wE/m+yN1fUdRQOP85J1hFqtRWDJsoA9pzZvfjeHvRpr3E/08E8AuOK7MtGBCkrjXjJKMZWAvxlDSle4wwIDhL0503a06fH5RgA1Ii5WGsNzGYpvo5qKUj6Cek6JTlIoG9HtLHG3J9GE9Lxq3GR2JagyhMzwE4l//9k7agCOBiGub85njM6c2Q/iKAvwCYQT34phA5RXuw2qGbFYx6dgTwN3qTcFHGQY7QiIQogpSuAHB7wiwAgOtIrPcArI38/wn5vJSqKOUcs+PFm06J8Iwj82s5C9pR6F4XNfZL3nvFHnN6M/T+tZx6Qzigw0RyFwC4S+IrPfnfBBralwEcTR1adH0fUEZvthRUlGbU8u1INqvAbNoRFIT1LuQQYkJhjPW0KXD2oj/1vInggYQ+iu22EwQ3QdRcNbVA80qNcrpCvd+PEcNhjGJWAzhUDM8VnIpGpBF07T7UnZ1o9A4XQxmI0w5Ad0cMHXwn0dFpEuBSYUDB+Q638n1JhAEdxf605survL342xr3ewguflVmboq55iCIM2jLhonAbHEoIqQQq81sCr3Ak+l1HiUe6l3uus9EslbXyv/viDcavM3zzOw054GaZK8Gi/sfslZXO0+5YGb1/Hyfmc2U9GXwhjeY2RFm1s3MHo6MM3jaB5nZHPf/cjOrZd/3mdkkCaGEc5aY2TH8fEglKc5K0og3ssF6M9uHvz3F36aY2dcYKzmO/10khFxqZkMkXJAWZhZk4KMYEvD53I18/xfTjWmXWx5iZv/geUlHSE1qCCRX4vyCmfU0s8mOAQXef5rpzXEcU5WZLZTr+5nZ7Wa2gONMlwpXlCP+vsyxFim5aTM7VAb2jnS8kcnz2+T/z7CdKonXvBCJ07xpZj8kYRoiRMmZ2TDmb6vdTABjM0PM7GIzu4XSPYlBuyQi5yK/FSjpzV08KQT1jpI+DzGzPvz8rDD7YjNrw+8XuZjZR17l4NKdgk5m8H2E6NUO/JwjWulLnQ1CwSliR1IOk2u8pQuAbwh8WwtgGnH2C4wlrUwACCk6f/MSvN8e9GQH0VnrLnEjrbzL03j+jfYo6+JJaUFRVRxXFfufQfuWYj/DCFlvAPAgfaBYrjvKgIAoTiDSqSdxxzMY9UkSvEoYkRUD3IXtLKZh9kGxXcV4ZuSVpaP1FNOGq+TaWibd+xBhdWVipQ3HliNEnQ5gKGFogMErOPbh/K037+1UIp6s0GI2s2AZtg1HuK7OsJvLwoU8R4bO6rUATgfwa0GTZRkQkM1PBIoFFPBZh9lTDsK1lBmwWK4PoYrdKUVpooZVHOhoJlXC0R7AGRSAILUtExL27zL6uZGo62HxH4r8fQ2h60RmvW5iDngg76kT40ejybAwk4sO7nbBpkXA4f0tGVNnCtdU/nchZ0GhEhQUdNU3IwYoxNS/YmbPR/T4ahrknBjWUHQV2v0B/5vMwqjdpO+9zex7bHtDRG9vZGw+H8kTrGE+YqErwIodx3M8Seik1symC/AoSp/PJdCqr9gQM7NraIgDChuYhIhi0HMXNvAPQRBFM3uL1WkKAXPS6WTCyXA8K+gnxWzTCMLN0F8LMzvLzP4eQTI5EnwNEzAFIcpUM7vfzC5g4qcr+2nHPkJVXZ7nBwL+iIRTNBUEJACFNgQEi9xYCma2zsyu5LhhZp83s7lm1l4SUkV3XdHMrksyxjEJaMkOJjnIdog0crP8F2bBSKYkjUhmg5kdJjdZLX30JFp6O0L0BseMnJnNM7PfsPSwe4LkHsxqOyVCIPx6MztjMzNY7ZgFW+YgrZnZbN7vCjJ4LzObIdpigZs5z1Q6AwJUbE8pMnFgdpf/RwpxAoMuMLO/ONj2gjgvYL54tGs7x5tQWNhAVfIr+hdtEtKhoa7zXLnZnHufY2b7l4ODCaoYZtaB6qReZqD3M3pTY5iUPM4T1fxIpQwIJxzmbmKBK2J90dmAdfQel0un3xeG9SXhc06ne32+wMweMLMTWLjrx6bqIxDpCiGEL9p93sz22EziqzrOupz1U278oZ/BnKHhuMPMfiq2sGWSQ5bE+culEzOzl+ScNuLgNEgB7Yn8/ARd/SA9w6SdIj+rnlxqZn8ws1M57T3RY9UHYZxXRcBAIMpvRe01peLZM+JcM3tX6FNk8e8dck9PUiBDUr9nUsFvEgNGOQY8LIM5XG46vD5lZo/TQIW2viczwiJG9mEOfI8KiJ6S71lpXw2dVkPfvgVVzimH2vyrWhjaRaonjEy5Vr7PoR19U2JTFaOglBjgje6GQP1moseHMzYS3PJBZvZKAuHXU8UMdP1WJxDdw0UPk2PEv3Yz63YyW6CedDbkCD6+42Z5MwYqi0RIu8dAgK6QCZ5dLR2L1uLxXs6UWy3d7rZ0SOaw+iF4nrfQE82IBw3G5x8AcI8kckqFyFPOcQn53LmM9z/tcrAhC3UVHawsyq8D8yti0vTy+zB8sScrHtL06JfTU55Gz7dByuI7ADiZqUlj/92YuHmc550P4Fcf8YgjBvjTwslgJAOEu1Wg1jqpgutrZq86aBok/g6xCR7uDjCzSxm0qnLqoo4FXQ9Rlf3NzD5JaYoZ3GtklqQqXCwS7vdnjNLWV1BFl2O13K2CrmBmjzm7cDgRYAhmPumQ5kdUUJiGZ0ecrP7E3xtF/RzO888ys7WRMO9owjPt41M08E8QQxt1qUYZDzKze539mEysPc3h+9Dfzysgvl8idaJ49P5YZ2aL6XwupDMYOxpo7Pdlm7eJ8F7A3+byt5UCMlKlGHCnQzgf0IoHCV8rTtmdLlSRN7MxtAOh3a40mONdreZcMztAzjueDos/nuPYHnFED0x4sELJD6/D6UmHYxnh5XUUhM4OPbXiUqoBZnY6w91jnYOmNaPn8vsD/P5nOedIPwtjTtiz7kaXcfqHxW0DeLNPOsdkvpkd6+DqXQwj+PrO3wuxThPm+lkU0MP1Tijy4uihTNIjoJtaqrOAUm4lMxT6DqKw3MywSqsSjGzPNWvnCc1mUnWeQZ8mLWP3anITBqQkcTLXSXXA1yuIdOpEggIhHqfkQG72ZUfUvBvEEeLQ+RjKVM6IUPirjClIhXSXElBTU6opQuRR1Pn+3PPFc9XjdRI6UyaAF1TnCxznQdQStZw14XgsaQakhKvrI57lKqbjOpOzJh7v+U6NtZFy8nqBiQ1MO3ahDTDnT2zgDZwtXncv6uNCxNE6oYSHGyNUlWNOFYXpMTeWEF75wKmWKomWHsX7vtDMvkBAocxczlWXYWVnoOMMtxITXv30jSTENzLP2Y1eazjG0jZAoolZmY4NLvd7D6Ww3v0eIpbL6VOE8dSIP+KN7vAE4nvCH2pmv6BAvEeju5vMir2ohk6ix1p0gbwChQXE9TCzSyIzZSbtWei/M+3K0ULTAgW5NsaAjBgoH+X8nJl1EuLXM1yrUh8I8YAjvkrWeocecs4oT6daCgZwWET1hJutcY6WIpwMo6YT3Rj+wIhpkgoZl8DskW4GdJY4UIMI1FOOURB09GuBqN1U6D0COt15r6dRpYTY+CzG37XKIVx7WQLx9VgTWbUyg4maGgcRlQhFEYiDndCk3ULuCW4WN1BVgEb1BKqNjBA25QKM2vcVQtiUmR2YMFMmyDi+RXR2kuQOXuL5g3T8ngHfkoaDSz9NDG2tOz8rq2EKLiim1Qfvi68QGDncSXwY1F40+IWIs3VLQv+7MCCoMyzUCZ3Mc4bSZim8bUWi7hpJqIT3A9wKmhsjYe8iE0ThPga7md2P9jUvK3KyMQZ8WyKaMLM/OUdHYyxVsufDIme0Yw7LRGLtgY7oakMgvoBPh/7bxYyyYremRcpN3hdYfItTh0FtfJP/n5TQ50wJgacpzYsivo+Z2ZfkfpqzZCcvYGUPOqHXlWLAZRx41sz+R9J4qnIyLlnxaKTCrEidP50oYmBC0iMT6d/7AqHdgyPBs6PEz8g54HCknLNCZoWeG4KMv09I5vzYbehxWQKjFhMJpaROaaPzkx4RgUk0wmdyinTnRVdHiBWg2PUSTlCfISRoFokRUqJ7pym021uSND6lOCJC/OOdV1yUGTBE9Ht/Yv98JFc7lLp9TUT95ATlZaimliXEoW5xjDrX9VOgQPbzdstLZWhgvpn9Um4iKxde6CoPCgl52MfFEcqUic9kXCWawuB3ePNpUVPHuJvTcPTpkXGfnCC5AyM1qYGZf3fo567Ias0iJXxvN5NfTTDoD/uYVCwWdKmZPS2GJ3BroPNczeV21XlbbY1b0aQryL3eUEL1nO6MYH9KU0wSL3FECzf6RCRz9i7bHO/6C+8nykwd7KLDnqg6vmMck9XZfKNUQiYkY35AFaNSe41LrExkDMRXIYRBXVxBHjYjN1dwxbN5cfa0trROZl9SRLTKxYd6SEhYz7+J3r0SqyAoLThrNa7iwdeSDnBjfC3C7CWk32xH77ILtXd10bzniBhUar3kTBBjXS403IqD8vo3LzeXEun6a0JE9JlIRDQw//6EWNKerrpD27tE2hkeARm+32oJQ8TODULzdDkboJKzh4QCZrmCqiEJHRUk2JWpQPU8IJDRRzrvdjf33Qghi5Su3V1QLvS9vyuTyUmUtU5mhr5WSfrwDBfT8nbvSBGmDvQlCs5RWyY+0NCkaKgP3TYT3Thc6nKyHNw7CTr4ngqIn3GGsZ7tLeU0LVA/18os2qcEQvqiazclaMtvWRD2kKuVshEPPYexnT4k3EpqgaKzA5OcP/JYRCg/4H0VGWzsWG4GZF3p4YXyX4hxPFQiPLyb+AulZld7ErlIDD2bA10rRV6qz8cmqLsHI7amKlKy4lOXVYTKHkA0MFbTiqHoAALGO2NqhOupSBZREdIisZ33xoQzqTLuTfHYFM59oQRauWgzVM/jkvqbTYctlPNNYhuBkCdE4F9YSFHnGJ6Vms1ArNXirM3k/9+X/lcKM0a5CMD3mEYNgraG/etOL30EDRZdBUg4fy0DmqlSOWHNCxxJAmTkBmuYSSpG3PCJES85SfWcJdcuoX2Zw5lgJJ7q/qlu6ueFOEr00H4nthvQx0yquPWEsLqkaBbbX0yh6iZhiz+yvXsjZZgjJAwznTZsYQQRhrF+p9K6oFKEu7KE9B9dRvqD6ulAiStQapYwEzXXZYy8R+lh4hKWLqacY9PGGtegreJsepX69ywXaQ3Jlw18f4hGMuj3lpTyJc7oGyOiIKoJdnJFgkP6UilUWIroWo3WVnR2wUnkyxU4XIFAv3GI6T3qyXrqyl5y7jklyg5vjYRIWkqVw0YG78ZTOq+QsTzhPOdA3IlSKtnNob2CM76K4P7XGqvCc05NrrPGkv4ofSqtEr7QEWOdDOiUMk6XrzfyBF3vEBQkEOijq+H7YApHM/FXdEeupbQpGySYGIz/uoi+LkjU9hA5/+fCrLwkdu4VXF8ntUq+Su+0cnaxHAPSgkJU6t+TSojmcm5smoXOfxdRYUWBa7tTP99P9XG/szdFqa9pK+33prQHAjaIxF7sENwpEahYkFl9irM/4xIivSGR1EpC+DmXkLqxgmhA2YXaIYu01MGr4L3+1BpXupSKerawDxdjFO2jK0iCSukhamBAxIMN166hk1hFuLraZfGMMZfBkZTpVS5noMLwdZchA+2Jqt1A3GlSBfKK8zE0jVm2VqkSBvhsUVE8wwMk/n03IWN1JObfWtKRWlAbpE8LpYJj9YhtuvrdS9+sSOJnNVVOTULmbKgrHzRCyiEu+Jh1/kfBFSMET7mjVG0E4o+pIBRTsQoKuHWKi9FoiUXaebYzKWmdXVs/t9LHGxLYSpMRPrWZs/gq90UsC+yaUCERoHQPa6ztDzq8ewn1+3nx0BcwUKkbBO7nxnGfzPyKlkJVaoQvj2DhX0WQyFgZzFp6qofJrPgSkcpqSVK8Ql3dwqkvUC28USLB/1u238Z5whnbdAGeEqOGOeweoh73pi3pRanWOp9W9mFRcIsIrG5jZv+k13yWfXQtQ9lXuQc4pGTLmBncSSTHcvFvc4uarKx4v4qrwxvcFmSzuAD7D7K3c4o7n+RcybiuOw7l8YNYNt6Cu7Us5IZLujVZlWz0HTvasvy8B1/92WYd2w0bRn3A9cuzADzLsvqlCSXtSRuWV/wQiEqeoBFWzp/EHQMbONhjuaw/IzX6F3C1u24r7PdRW81tXyaTGfNIyCUJO6Nv7tGW9fpduXC7N1/duJJ/c4813EtumFu07VfRb9EjUSrZWitsKfAogIe4QZ65bQjC0c4Nzj/BKE0CHcoXROpWUtLe5sKPmZTyWbJtQZqS3gbAZ/jensTtxBnangtJKt08r5hwbpD0NtwJay2AUY7QuhfRFj2PJrsZg8xQ7RzI/RqaJWyOkTQ1dQO9qVx90hGNW9J35OsAd+0ybor0R642CU9G6onGh/YkCU5QBx9wdcsUrtBZSSZ9hZtRWYQJGdnEI8094UZF1EvTnjljla+HSku5XcEaF+Qpzh4dwdcWgZF9aJg/SbRzkzhTinaK7vq5ZvYN23Tp6EpX6lh0/sbyEkinpW26sVPsCPfyZ2v6issm7x2dlfKVyfSCNQr6dMRztEiQqntCyOKaCO4uuji8EeYGpDGyDNPzgniqBbUFX+G+Etfnxas+cGdggA7g2EiGZ0pCDEcZsI7lh7F9GiAzoZBAkECU3rzm7BIEzDkvNxsJYc9MSLhre2dWEHDcbpt3h83o/iq7F6aox+squH49t7IpoPGRJjkx0jVlVlCG89rw879Q/hEj+8meREGvV3Efn56RvZ/DwygW8JkDo5qyPfG2en6Ar3DrbJsuyIjNgCKdsPOov+uoxlrz+5gEacw7mzBGXP0aa9z0oxCZMcagmqrR4yRf7NVdWChyfpnU6lZRRU15kl7AwB0pYedQWjZnJ/E1hJhZQshUAiKBSO49fJJFTjZwfQbAkZGtg0120r2UztcxsrNvIbIB0zJ8+PSPsG3ZWiKo18Vvqd9aE6CpDEhxQfMzdHpyJXbADcRYQgfuIF6jxG6QfdjCfm6vE4a+zH6Wyi5cYevkn3FD7Uq3Dc5vJgxXOP4WVehMbii+tilwtCkPcAgY+23uIP6KhAOSBg+udj+Hq8h7cO+2EdS31W4btDS3OetKR6s3HbmC0/v/rmCsDSTcAhI+m+A8BcYXnJ0KfkV3juMREj/VJF9gK+ixtORjx7qq4Jg+ftpFUSGLLIZKqLiYACsXMnHeQfo/IJLl8v0+z8BaSwYFZ5WBrxaxQ2EpUp1thceXbCkMLcWEKsHlxUiBaqiaTkvU02+WcXZCGYpfU7bUGpey1lp8yzA1svOc4dzVGvf/KbWsShl0e6T6bqd5mKeioqGuIErzpL929UYZ23RNb43U8SShKX1gZ1hzNa2E/xB+38fVmmatcQvjhkieWLckPtm2wYM+t+aD3HQn89u4zeVU2Vw1BLd68iEQOadbC9TT+/IhCklBMg09p7hDC2TjVivhu/STvgKCOp3Iqkr2Mw3xnwx1/YF8zyZsPosdaQNKhSyacyXN+kg44nlWqA2kPt+LNTtzy0iy9yvWuoxbKY/4NlfPqdLsNwOfY427xGyz5wxvr2cI92KgLomo62zTdcRWoWEsULdrKUuuhCF+MZJ418KuE+igXSOlh+mtYWx3BANi+63tTyO9IUIccznnctIfqiB+SCJdUgbVhAT/wDJAYrs+XXtbP9DZnD6dxE26++HDR8XOdp5rRq4pCN4vOv0ctiYex0enFInPY/0Xpa1qPgPmanmaRsrlPFLyXtjG9GmSJ7yljp/eWHMa6+O4T3SvCp3DPANp3+HjRvqRsK0k+ZNOAArTufP5nRSApidVPkYM8BmyvPutJ585sx+95A7MnKWYCVvMZ7b8iXu3NcOHj7K9NwExrWECfxpDGc9j00cq7vBjRzEALtyQim3t7mJOxUjKsD2As/l9HWHsKgbf3iXDliekYgs7UvJ3FgbECJ12+tsizCpuJhbPbOF1/68YUK42yRL+y5QIFNrOIOUfdwb8Rx//BzdNo5gpGLLnAAAAAElFTkSuQmCC';
-const SW_JS = `self.addEventListener('install',()=>self.skipWaiting());
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
-self.addEventListener('push',e=>{
-  let d={};try{d=e.data?e.data.json():{}}catch(_){d={body:e.data?e.data.text():''}}
-  e.waitUntil((async()=>{
-    await self.registration.showNotification(d.title||'BarberFlowBR',{body:d.body||'',icon:'/icon.png',badge:'/badge.png',tag:d.tag||undefined,data:{url:d.url||'/'}});
-    const cs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    cs.forEach(c=>c.postMessage({type:'push',url:d.url||'/'}));
-  })());
-});
-self.addEventListener('notificationclick',e=>{
-  e.notification.close();
-  const target=new URL((e.notification.data&&e.notification.data.url)||'/',self.location.origin);
-  e.waitUntil((async()=>{
-    const cs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    for(const c of cs){ if(new URL(c.url).pathname.startsWith(target.pathname)&&'focus' in c) return c.focus(); }
-    return self.clients.openWindow(target.href);
-  })());
-});
-`;
-function manifestFor(kind){
-  const gestion=kind==='gestion';
-  return {
-    name:gestion?'BarberFlowBR · Gestión':'BarberFlowBR',
-    short_name:gestion?'BarberFlow Gestión':'BarberFlowBR',
-    description:gestion?'Gestión de turnos de Santi Toro':'Reservá tu turno con Santi Toro',
-    start_url:gestion?'/gestion/':'/reservar/', scope:gestion?'/gestion/':'/reservar/', display:'standalone',
-    background_color:gestion?'#050806':'#060a08', theme_color:gestion?'#050806':'#07100b', lang:'es-AR',
-    icons:[{src:'/icon.png',sizes:'192x192',type:'image/png',purpose:'any'},{src:'/icon.png',sizes:'512x512',type:'image/png',purpose:'any'}]
-  };
-}
-
-const DEFAULTS = {
-  address: 'Italia 900',
-  phone: '+54 9 2477 690562',
-  pin: '3001',
-  recoveryQ: '¿Cómo se llama el perro de Luis?',
-  recoveryA: 'Apolo',
-  schedule: {
-    2: [['15:00','20:00']],
-    3: [['15:00','20:00']],
-    4: [['10:00','12:00'],['15:00','20:00']],
-    5: [['10:00','20:00']],
-    6: [['10:00','20:00']]
-  }
+// Un aviso del equipo = una fila por destinatario: el barbero indicado (si hay) y todos los dueños. Ningún barbero recibe lo de otro.
+const notifyStaff = async (env, db, staffId, body, kind = 'turno') => {
+  const owners = (await db.prepare("SELECT id FROM bp_staff WHERE role='owner' AND active=1").all()).results.map(x => x.id);
+  await db.batch([...new Set([staffId, ...owners].filter(Boolean))].map(id => db.prepare('INSERT INTO bp_notif(id,staff_id,kind,body) VALUES(?,?,?,?)').bind(uid('n'), id, kind, body)));
+  return flushPush(env);
 };
-const SERVICES = [
-  ['s1','Corte',14000,25],
-  ['s2','Corte + barba',17000,30],
-  ['s4','Mechas',60000,120],
-  ['s5','Global',80000,150]
-];
 
-const json = (status, body, headers={}) => new Response(JSON.stringify(body), {
-  status,
-  headers: { 'content-type':'application/json; charset=utf-8', 'cache-control':'no-store', ...headers }
-});
-const uid = p => `${p}${crypto.randomUUID().replaceAll('-','').slice(0,12)}`;
-const minutes = t => { const [h,m]=String(t).slice(0,5).split(':').map(Number); return h*60+m; };
-const hhmm = m => `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
-const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());
-function cleanWA(v){
-  const d=String(v||'').replace(/\D/g,'');
-  if(d.startsWith('549')&&d.length===13)return d;
-  if(d.startsWith('54')&&d.length===12)return '549'+d.slice(2);
-  if(d.startsWith('9')&&d.length===11)return '54'+d;
-  if(d.length===10)return '549'+d;
-  return d;
-}
-function waVariants(v){
-  const d=String(v||'').replace(/\D/g,'');
-  const c=cleanWA(d), out=new Set([c,d]);
-  if(c.length===13&&c.startsWith('549')){const local=c.slice(3);out.add(local);out.add('9'+local);out.add('54'+local);}
-  return [...out].filter(Boolean);
-}
-function isValidWA(v){ const d=String(v||''); return /^549\d{10}$/.test(d); }
-async function clientByWA(db,wa){
-  const vs=waVariants(wa),qs=vs.map(()=>'?').join(',');
-  return db.prepare(`SELECT * FROM bf_clients WHERE whatsapp IN (${qs}) ORDER BY CASE whatsapp WHEN ? THEN 0 ELSE 1 END LIMIT 1`).bind(...vs,cleanWA(wa)).first();
-}
+const notifyAll = async (env, db, body, kind = 'turno') => { // avisos de la fila general: le llegan a todo el equipo activo
+  const ids = (await db.prepare('SELECT id FROM bp_staff WHERE active=1').all()).results.map(x => x.id);
+  if (ids.length) await db.batch(ids.map(id => db.prepare('INSERT INTO bp_notif(id,staff_id,kind,body) VALUES(?,?,?,?)').bind(uid('n'), id, kind, body)));
+  return flushPush(env);
+};
 
-async function sha256(value){
-  const data = new TextEncoder().encode(String(value));
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
-}
-function cookies(req){
-  const out={};
-  for(const part of (req.headers.get('cookie')||'').split(';')){
-    const [k,...v]=part.trim().split('='); if(k) out[k]=v.join('=');
-  }
-  return out;
-}
-function sessionCookie(token){
-  return `bf_session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`;
-}
-function clearSessionCookie(){ return 'bf_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'; }
-function dateDiff(a,b){ return Math.round((new Date(`${a}T12:00:00Z`)-new Date(`${b}T12:00:00Z`))/86400000); }
-function validDate(date){ const d=dateDiff(date,today()); return d>=0 && d<=2; }
-function currentMinutesAR(){ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Argentina/Buenos_Aires',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()); return Number(parts.find(x=>x.type==='hour')?.value||0)*60+Number(parts.find(x=>x.type==='minute')?.value||0); }
-function slotTimes(start,duration){ const out=[]; for(let m=minutes(start);m<minutes(start)+duration;m+=15) out.push(hhmm(m)); return out; }
-async function scheduleFor(db,date){ const st=await settings(db); let sc=DEFAULTS.schedule; try{if(st?.schedule_json) sc=JSON.parse(st.schedule_json)||DEFAULTS.schedule}catch{} const dow=new Date(`${date}T12:00:00Z`).getUTCDay(); return sc[dow]||sc[String(dow)]||[]; }
-function startsFromSchedule(schedule,date,duration){ const out=[]; for(const [a,b] of schedule){ for(let m=minutes(a);m<=minutes(b);m+=15){ if(m>=1440) continue; out.push(hhmm(m)); } } return [...new Set(out)]; }
-async function startsFor(db,date,duration){ if(!validDate(date)) return []; let out=startsFromSchedule(await scheduleFor(db,date),date,duration); if(date===today()){ const now=currentMinutesAR(); out=out.filter(t=>minutes(t)>=now); } return out; }
-async function startInsideSchedule(db,date,time){ return (await scheduleFor(db,date)).some(([a,b])=>minutes(time)>=minutes(a)&&minutes(time)<=minutes(b)); }
-async function allowedStart(db,date,time,duration){ if(!await startInsideSchedule(db,date,time)) return false; return (await startsFor(db,date,duration)).includes(time); }
-async function ensureColumn(db,table,column,definition){
-  try{await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();return true;}
-  catch(e){if(!/duplicate column|already exists/i.test(String(e?.message||e))) throw e;return false;}
-}
-async function migrate(db){
-  await ensureColumn(db,'bf_settings','schedule_json','TEXT');
-  await ensureColumn(db,'bf_appointments','cancel_source','TEXT');
-  await ensureColumn(db,'bf_appointments','cancel_reason','TEXT');
-  await ensureColumn(db,'bf_appointments','no_show_at','TEXT');
-  await ensureColumn(db,'bf_clients','no_shows','INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn(db,'bf_daily_summaries','cancelled','INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn(db,'bf_appointments','reminded_at','TEXT');
-  await ensureColumn(db,'bf_appointments','ext_id','TEXT');
-  await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_appt_ext ON bf_appointments(ext_id) WHERE ext_id IS NOT NULL').run();
-  // Avisos push: los avisos que ya existían se marcan como enviados (pushed=1) para no mandar de golpe el historial viejo.
-  if(await ensureColumn(db,'bf_notifications','pushed','INTEGER NOT NULL DEFAULT 0')) await db.prepare('UPDATE bf_notifications SET pushed=1').run();
-  if(await ensureColumn(db,'bf_client_notifications','pushed','INTEGER NOT NULL DEFAULT 0')) await db.prepare('UPDATE bf_client_notifications SET pushed=1').run();
-}
-
-let initPromise=null;
-let rolloverDay=null;
-let rolloverPromise=null;
-async function dbInitOnce(db){if(!initPromise)initPromise=dbInit(db).catch(e=>{initPromise=null;throw e});return initPromise}
-async function rolloverOnce(db){const now=today();if(rolloverDay===now)return;if(!rolloverPromise)rolloverPromise=rollover(db).then(()=>{rolloverDay=now}).catch(e=>{rolloverPromise=null;throw e});await rolloverPromise}
-
-async function dbInit(db){
-  // The schema is installed from schema.sql before first use. This tiny bootstrap is idempotent
-  // and makes a fresh D1 database self-starting even when the schema was not imported yet.
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS bf_settings (id INTEGER PRIMARY KEY,address TEXT NOT NULL,phone TEXT NOT NULL,pin_hash TEXT NOT NULL,recovery_q TEXT NOT NULL,recovery_a_hash TEXT NOT NULL,schedule_json TEXT)`,
-    `CREATE TABLE IF NOT EXISTS bf_services (id TEXT PRIMARY KEY,name TEXT NOT NULL,price INTEGER NOT NULL,duration INTEGER NOT NULL,online INTEGER NOT NULL DEFAULT 1)`,
-    `CREATE TABLE IF NOT EXISTS bf_clients (id TEXT PRIMARY KEY,name TEXT NOT NULL,whatsapp TEXT UNIQUE NOT NULL,visits INTEGER NOT NULL DEFAULT 0,cancellations INTEGER NOT NULL DEFAULT 0,late_cancellations INTEGER NOT NULL DEFAULT 0,no_shows INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,last_visit TEXT)`,
-    `CREATE TABLE IF NOT EXISTS bf_appointments (id TEXT PRIMARY KEY,client_id TEXT NOT NULL,service_id TEXT NOT NULL,service_name TEXT NOT NULL,price INTEGER NOT NULL,duration INTEGER NOT NULL,date TEXT NOT NULL,time TEXT NOT NULL,status TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'online',notes TEXT DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,cancelled_at TEXT,late_cancel INTEGER NOT NULL DEFAULT 0,cancel_source TEXT,cancel_reason TEXT,no_show_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS bf_slots (date TEXT NOT NULL,time TEXT NOT NULL,owner_id TEXT NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(date,time))`,
-    `CREATE TABLE IF NOT EXISTS bf_blocks (id TEXT PRIMARY KEY,date TEXT NOT NULL,start_time TEXT NOT NULL,end_time TEXT NOT NULL,whole_day INTEGER NOT NULL DEFAULT 0,reason TEXT DEFAULT '')`,
-    `CREATE TABLE IF NOT EXISTS bf_notifications (id TEXT PRIMARY KEY,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,seen INTEGER NOT NULL DEFAULT 0)`,
-    `CREATE TABLE IF NOT EXISTS bf_client_notifications (id TEXT PRIMARY KEY,client_id TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,seen INTEGER NOT NULL DEFAULT 0)`,
-    `CREATE INDEX IF NOT EXISTS idx_client_notifications ON bf_client_notifications(client_id,seen,created_at)`,
-    `CREATE TABLE IF NOT EXISTS bf_sessions (token_hash TEXT PRIMARY KEY,expires_at TEXT NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS bf_auth_attempts (kind TEXT NOT NULL,ip TEXT NOT NULL,created_at TEXT NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS bf_promotions (id TEXT PRIMARY KEY,name TEXT NOT NULL,message TEXT NOT NULL DEFAULT '',type TEXT NOT NULL,discount_percent INTEGER NOT NULL DEFAULT 0,service_ids TEXT NOT NULL,starts_at TEXT NOT NULL,ends_at TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE INDEX IF NOT EXISTS idx_auth_attempts ON bf_auth_attempts(kind,ip,created_at)`,
-    `CREATE TABLE IF NOT EXISTS bf_daily_summaries (date TEXT PRIMARY KEY,turns INTEGER NOT NULL DEFAULT 0,revenue INTEGER NOT NULL DEFAULT 0,cancelled INTEGER NOT NULL DEFAULT 0)`,
-    `CREATE INDEX IF NOT EXISTS idx_appt_date_time ON bf_appointments(date,time)`,
-    `CREATE INDEX IF NOT EXISTS idx_appt_client ON bf_appointments(client_id,date)`,
-    `CREATE INDEX IF NOT EXISTS idx_blocks_date ON bf_blocks(date)`,
-    `CREATE INDEX IF NOT EXISTS idx_notifications_seen ON bf_notifications(seen,created_at)`,
-    `CREATE TABLE IF NOT EXISTS bf_push_subs (id TEXT PRIMARY KEY,role TEXT NOT NULL,client_id TEXT NOT NULL DEFAULT '',endpoint TEXT NOT NULL,p256dh TEXT NOT NULL,auth TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(endpoint,role,client_id))`,
-    `CREATE INDEX IF NOT EXISTS idx_push_role ON bf_push_subs(role,client_id)`,
-    `CREATE TABLE IF NOT EXISTS bf_sync_outbox (appt_id TEXT PRIMARY KEY,rev INTEGER NOT NULL,estado TEXT NOT NULL DEFAULT 'pendiente',intentos INTEGER NOT NULL DEFAULT 0,proximo INTEGER NOT NULL DEFAULT 0,ultimo_error TEXT)`,
-    `CREATE TRIGGER IF NOT EXISTS bf_sync_ai AFTER INSERT ON bf_appointments BEGIN INSERT INTO bf_sync_outbox(appt_id,rev) VALUES(NEW.id,CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)) ON CONFLICT(appt_id) DO UPDATE SET rev=MAX(excluded.rev,bf_sync_outbox.rev+1),estado='pendiente',intentos=0,proximo=0,ultimo_error=NULL; END`,
-    `CREATE TRIGGER IF NOT EXISTS bf_sync_au AFTER UPDATE OF client_id,service_id,service_name,price,duration,date,time,status,notes ON bf_appointments BEGIN INSERT INTO bf_sync_outbox(appt_id,rev) VALUES(NEW.id,CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)) ON CONFLICT(appt_id) DO UPDATE SET rev=MAX(excluded.rev,bf_sync_outbox.rev+1),estado='pendiente',intentos=0,proximo=0,ultimo_error=NULL; END`,
-    `CREATE TRIGGER IF NOT EXISTS bf_sync_cu AFTER UPDATE OF name,whatsapp ON bf_clients BEGIN INSERT INTO bf_sync_outbox(appt_id,rev) SELECT id,CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) FROM bf_appointments WHERE client_id=NEW.id AND status='pending' AND date>=date('now','-1 day') ON CONFLICT(appt_id) DO UPDATE SET rev=MAX(excluded.rev,bf_sync_outbox.rev+1),estado='pendiente',intentos=0,proximo=0,ultimo_error=NULL; END`
-  ];
-  await db.batch(statements.map(s=>db.prepare(s)));
-  await migrate(db);
-  const st=await db.prepare('SELECT * FROM bf_settings WHERE id=1').first();
-  const isDupError=e=>/unique|constraint/i.test(String(e?.message||e));
-  if(!st){
-    try{
-      await db.prepare('INSERT INTO bf_settings(id,address,phone,pin_hash,recovery_q,recovery_a_hash,schedule_json) VALUES(1,?,?,?,?,?,?)')
-        .bind(DEFAULTS.address,DEFAULTS.phone,await sha256(DEFAULTS.pin),DEFAULTS.recoveryQ,await sha256(DEFAULTS.recoveryA.toLowerCase()),JSON.stringify(DEFAULTS.schedule)).run();
-    }catch(e){ if(!isDupError(e)) throw e; }
-  } else if(!st.schedule_json){ await db.prepare('UPDATE bf_settings SET schedule_json=? WHERE id=1').bind(JSON.stringify(DEFAULTS.schedule)).run();
-  }
-  const n=await db.prepare('SELECT COUNT(*) AS n FROM bf_services').first();
-  if(Number(n?.n||0)===0){
-    try{
-      await db.batch(SERVICES.map(s=>db.prepare('INSERT INTO bf_services(id,name,price,duration,online) VALUES(?,?,?,?,1)').bind(...s)));
-    }catch(e){ if(!isDupError(e)) throw e; }
-  }
-  // Color y Global son el mismo servicio. En bases existentes, s3 queda fuera de la oferta sin borrar historiales.
-  await db.prepare("UPDATE bf_services SET online=0 WHERE id='s3'").run();
-  await db.prepare("UPDATE bf_services SET name='Global',price=80000,duration=150 WHERE id='s5'").run();
-  const promoCount=await db.prepare('SELECT COUNT(*) AS n FROM bf_promotions').first();
-  if(Number(promoCount?.n||0)===0){
-    await db.prepare('INSERT INTO bf_promotions(id,name,message,type,discount_percent,service_ids,starts_at,ends_at,enabled) VALUES(?,?,?,?,?,?,?,?,1)')
-      .bind('p_weekend_2026','Promo finde','Solo por viernes 18/9 y sábado 19/9, reservando tu turno de Global o Mechas te llevas un 10% de descuento!','percent',10,JSON.stringify(['s5','s4']),'2026-09-18T00:00','2026-09-20T00:00').run();
-  }
-}
-async function rollover(db){
-  const now=today();
-  await db.prepare("DELETE FROM bf_sessions WHERE expires_at<CURRENT_TIMESTAMP").run();
-  const old=await db.prepare(`SELECT * FROM bf_appointments WHERE date<? AND status='pending'`).bind(now).all();
-  for(const a of old.results||[]){
-    // Idempotent: only the worker that successfully changes pending -> no_show updates the client.
-    const changed=await db.prepare(`UPDATE bf_appointments SET status='no_show',no_show_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`).bind(a.id).run();
-    if(Number(changed?.meta?.changes||0)!==1) continue;
+const ymAdd = (ym, k) => { let y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1 + k; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + String(m + 1).padStart(2, '0'); };
+const audit = (db, me, action, detail) => db.prepare('INSERT INTO bp_audit(id,staff_id,staff_name,action,detail) VALUES(?,?,?,?,?)').bind(uid('au'), me ? me.id : null, me ? me.name : 'Sistema', action, String(detail || '').slice(0, 300)).run();
+// Gastos fijos: el día indicado de cada mes se carga solo el gasto (una vez por mes, aunque lo disparen dos pedidos a la vez)
+async function runRecurring(db, n) {
+  const ym = n.date.slice(0, 7), dd = +n.date.slice(8);
+  const rows = (await db.prepare('SELECT * FROM bp_recurring WHERE active=1 AND day<=? AND (last_month IS NULL OR last_month<?)').bind(dd, ym).all()).results;
+  for (const r of rows) {
+    const c = await db.prepare('UPDATE bp_recurring SET last_month=? WHERE id=? AND (last_month IS NULL OR last_month<?)').bind(ym, r.id, ym).run();
+    if (!c.meta.changes) continue;
     await db.batch([
-      db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(a.id),
-      db.prepare('UPDATE bf_clients SET no_shows=no_shows+1 WHERE id=?').bind(a.client_id)
+      db.prepare('INSERT INTO bp_expenses(id,date,concept,amount,category,pay) VALUES(?,?,?,?,?,?)').bind(uid('e'), ym + '-' + String(r.day).padStart(2, '0'), r.concept, r.amount, r.category || 'Otros', r.pay || null),
+      db.prepare('INSERT INTO bp_audit(id,staff_name,action,detail) VALUES(?,?,?,?)').bind(uid('au'), 'Sistema', 'Gasto fijo cargado', `${r.concept} · ${money(r.amount)}`)
     ]);
   }
 }
-async function settings(db){ return db.prepare('SELECT * FROM bf_settings WHERE id=1').first(); }
-async function isAdmin(req,db){
-  const raw=cookies(req).bf_session; if(!raw) return false;
-  const h=await sha256(raw);
-  const r=await db.prepare('SELECT 1 FROM bf_sessions WHERE token_hash=? AND expires_at>CURRENT_TIMESTAMP').bind(h).first();
-  return !!r;
+// Avisos para el dueño: envíos fallidos a Santi, WhatsApp repetidos y antigüedad de la última copia de seguridad.
+const dupGroups = async db => {
+  const rows = (await db.prepare("SELECT id,name,whatsapp,visits,total_spent,last_visit FROM bp_clients WHERE length(whatsapp)>=8 AND substr(whatsapp,-10) IN (SELECT substr(whatsapp,-10) FROM bp_clients WHERE length(whatsapp)>=8 GROUP BY substr(whatsapp,-10) HAVING COUNT(*)>1) ORDER BY substr(whatsapp,-10)").all()).results, g = {};
+  for (const r of rows) (g[r.whatsapp.slice(-10)] ||= []).push(r);
+  return Object.entries(g).map(([key, all]) => ({ key, items: all.filter((x, i) => all.some((y, j) => j !== i && sameName(x.name, y.name))).sort((x, y) => (y.visits - x.visits) || ((y.whatsapp.startsWith('549') ? 1 : 0) - (x.whatsapp.startsWith('549') ? 1 : 0)) || (y.whatsapp.length - x.whatsapp.length)) })).filter(g => g.items.length > 1);
+};
+let dupC = { t: 0, n: 0 }; // el aviso de contactos repetidos no necesita recalcularse en cada /boot: se guarda 10 min (y se borra al editar clientes)
+const dupCount = async db => { if (Date.now() - dupC.t < 600000) return dupC.n; const n = (await dupGroups(db)).length; dupC = { t: Date.now(), n }; return n; };
+async function maintInfo(db) {
+  const sync = (await db.prepare("SELECT o.appt_id id,o.intentos,o.ultimo_error err,a.date,a.time,a.status,a.service_name service,c.name cname FROM bp_sync_out o LEFT JOIN bp_appts a ON a.id=o.appt_id LEFT JOIN bp_clients c ON c.id=a.client_id WHERE o.estado='error' ORDER BY o.t DESC LIMIT 20").all()).results.map(r => ({ ...r, retry: r.status === 'pending' }));
+  const bk = await db.prepare("SELECT v FROM bp_settings WHERE k='last_backup'").first(), days = bk ? Math.floor((Date.now() - Date.parse(bk.v)) / 864e5) : null;
+  return { sync, dups: await dupCount(db), backupDays: Number.isFinite(days) ? days : null };
 }
-async function notify(db,kind,title,body){ await db.prepare('INSERT INTO bf_notifications(id,kind,title,body) VALUES(?,?,?,?)').bind(uid('n'),kind,title,body).run(); }
-async function service(db,id){ return db.prepare('SELECT * FROM bf_services WHERE id=?').bind(id).first(); }
-async function occupiedSlots(db,date){ return db.prepare('SELECT time FROM bf_slots WHERE date=? ORDER BY time').bind(date).all(); }
-// Sobreturnos: un turno cargado encima de otro no puede quedarse con las celdas que ya tienen dueño (PK date,time).
-// Si ese otro turno se cancela o se cierra, esas celdas quedaban libres aunque el sobreturno siguiera pendiente.
-// Esto vuelve a reclamar las celdas de todos los turnos pendientes del rango (no pisa nada: INSERT OR IGNORE).
-async function healSlots(db,from,to=from){
-  try{
-    const r=await db.prepare("SELECT id,date,time,duration FROM bf_appointments WHERE status='pending' AND date BETWEEN ? AND ? ORDER BY created_at").bind(from,to).all();
-    const stm=[];
-    for(const a of (r.results||[])) for(const t of slotTimes(String(a.time).slice(0,5),a.duration)) if(minutes(t)<1440) stm.push(db.prepare("INSERT OR IGNORE INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,'appointment')").bind(a.date,t,a.id));
-    for(let i=0;i<stm.length;i+=50) await db.batch(stm.slice(i,i+50));
-  }catch(e){ console.error('HEAL_SLOTS_ERROR',String(e?.message||e)); }
-}
-function parsePromotion(row){
-  if(!row)return null; let ids=[];try{ids=JSON.parse(row.service_ids||'[]')}catch{}
-  return {...row,service_ids:Array.isArray(ids)?ids:[],enabled:!!row.enabled,discount_percent:Number(row.discount_percent||0)};
-}
-function promoTimestamp(value){const v=String(value||'').trim();if(!v)return NaN;return Date.parse(/Z$|[+-]\d\d:\d\d$/.test(v)?v:`${v}:00-03:00`)}
-function promoIsActive(p,now=Date.now()){if(!p||!p.enabled)return false;const a=promoTimestamp(p.starts_at),b=promoTimestamp(p.ends_at);return Number.isFinite(a)&&Number.isFinite(b)&&a<=now&&now<b}
-function promoApplies(p,serviceId){return promoIsActive(p)&&Array.isArray(p.service_ids)&&p.service_ids.includes(serviceId)}
-function promoPrice(service,p){if(!promoApplies(p,service.id))return Number(service.price);if(p.type==='percent'){const pct=Math.max(0,Math.min(100,Number(p.discount_percent)||0));return Math.round(Number(service.price)*(100-pct)/100)}return Number(service.price)}
-async function activePromotion(db){const r=await db.prepare('SELECT * FROM bf_promotions WHERE enabled=1 ORDER BY created_at DESC').all();return (r.results||[]).map(parsePromotion).find(x=>promoIsActive(x))||null}
-async function allPromotions(db){const r=await db.prepare('SELECT * FROM bf_promotions ORDER BY starts_at DESC,created_at DESC').all();return (r.results||[]).map(parsePromotion)}
-async function publicData(db){
-  const st=await settings(db); const sv=await db.prepare('SELECT id,name,price,duration FROM bf_services WHERE online=1 ORDER BY name').all();
-  let schedule=DEFAULTS.schedule;try{if(st.schedule_json)schedule=JSON.parse(st.schedule_json)||schedule}catch{} const promotion=await activePromotion(db); return {address:st.address,phone:st.phone,services:sv.results,schedule,days:3,today:today(),promotion};
-}
-async function canReserve(db,date,time,duration,excludeOwner=null,extra=new Set()){
-  if(!validDate(date)||!await allowedStart(db,date,time,duration)) return false;
-  const slots=slotTimes(time,duration); if(slots.some(t=>minutes(t)>=1440)) return false;
-  const occupied=excludeOwner ? await db.prepare('SELECT time FROM bf_slots WHERE date=? AND owner_id<>?').bind(date,excludeOwner).all() : await occupiedSlots(db,date);
-  const blocked=new Set((occupied.results||[]).map(x=>String(x.time).slice(0,5)));
-  return slots.every(t=>!blocked.has(t)&&!extra.has(t));
-}
-
-async function canReserveAny(db,date,time,duration,excludeOwner=null,extra=new Set()){
-  const schedule=await scheduleFor(db,date);
-  if(date===today() && minutes(time)<currentMinutesAR()) return false;
-  if(!schedule.some(([a,b])=>minutes(time)>=minutes(a)&&minutes(time)<=minutes(b))) return false;
-  if(!startsFromSchedule(schedule,date,duration).includes(time)) return false;
-  const slots=slotTimes(time,duration); if(slots.some(t=>minutes(t)>=1440)) return false;
-  const q=excludeOwner ? await db.prepare('SELECT time FROM bf_slots WHERE date=? AND owner_id<>?').bind(date,excludeOwner).all() : await occupiedSlots(db,date);
-  const blocked=new Set((q.results||[]).map(x=>String(x.time).slice(0,5)));
-  return slots.every(t=>!blocked.has(t)&&!extra.has(t));
-}
-
-async function insertAppointment(db,{id,clientId,s,date,time,status='pending',source='online',notes='',force=false}){
-  const stm=[db.prepare(`INSERT INTO bf_appointments(id,client_id,service_id,service_name,price,duration,date,time,status,source,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(id,clientId,s.id,s.name,s.price,s.duration,date,time,status,source,notes)];
-  for(const t of slotTimes(time,s.duration)) stm.push(db.prepare(force?'INSERT OR IGNORE INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,?)':'INSERT INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,?)').bind(date,t,id,'appointment'));
-  await db.batch(stm);
-}
-async function cancelAppointment(db,a,{late=false,source='customer',reason=''}={}){
-  const half=late?Math.round(a.price/2):0;
-  const guard=await db.prepare(`UPDATE bf_appointments SET status='cancelled',cancelled_at=CURRENT_TIMESTAMP,late_cancel=?,cancel_source=?,cancel_reason=? WHERE id=? AND status='pending'`).bind(late?1:0,source,reason||'',a.id).run();
-  if(Number(guard?.meta?.changes||0)!==1) return {ok:false};
-  await db.batch([
-    db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(a.id),
-    db.prepare(`UPDATE bf_clients SET cancellations=cancellations+1,late_cancellations=late_cancellations+? WHERE id=?`).bind(late?1:0,a.client_id),
-    db.prepare(`INSERT INTO bf_daily_summaries(date,turns,revenue,cancelled) VALUES(?,0,0,1) ON CONFLICT(date) DO UPDATE SET cancelled=cancelled+1`).bind(a.date),
-    db.prepare('INSERT INTO bf_client_notifications(id,client_id,kind,title,body) VALUES(?,?,?,?,?)').bind(uid('cn'),a.client_id,late?'late_cancel':'cancel','Turno cancelado',late?`Tu turno del ${a.date} a las ${String(a.time).slice(0,5)} fue cancelado. Se notificó a Santi Toro.`:`Tu turno del ${a.date} a las ${String(a.time).slice(0,5)} fue cancelado.`),
-    db.prepare('INSERT INTO bf_notifications(id,kind,title,body) VALUES(?,?,?,?)').bind(uid('n'),late?'late_cancel':source==='admin'?'admin_cancel':'cancel',source==='admin'?'Turno cancelado por Santi':late?'Cancelación con menos de 1 hora':'Turno cancelado',late?`${a.service_name} · ${a.date} · ${String(a.time).slice(0,5)} · corresponde informar 50% (${half})`:`${a.service_name} · ${a.date} · ${String(a.time).slice(0,5)}`)
-  ]);
-  return {ok:true,half};
-}
-
-
-async function authReserve(db,request,kind,limit=6,windowModifier='-15 minutes'){
-  const ip=request.headers.get('CF-Connecting-IP')||'unknown';
-  await db.prepare("DELETE FROM bf_auth_attempts WHERE created_at<datetime('now','-24 hours')").run();
-  // Atómico: el INSERT solo se concreta si, en la MISMA sentencia, el conteo sigue bajo el límite.
-  // Esto elimina la ventana de carrera entre "contar" e "insertar" de la versión anterior.
-  const r=await db.prepare(`INSERT INTO bf_auth_attempts(kind,ip,created_at) SELECT ?,?,CURRENT_TIMESTAMP WHERE (SELECT COUNT(*) FROM bf_auth_attempts WHERE kind=? AND ip=? AND created_at>datetime('now',?))<?`).bind(kind,ip,kind,ip,windowModifier,limit).run();
-  return Number(r?.meta?.changes||0)===1;
-}
-async function authSuccess(db,request,kind){
-  const ip=request.headers.get('CF-Connecting-IP')||'unknown';
-  await db.prepare('DELETE FROM bf_auth_attempts WHERE kind=? AND ip=?').bind(kind,ip).run();
-}
-async function publicRateAllowed(db,request,kind,limit=30){
-  const ip=request.headers.get('CF-Connecting-IP')||'unknown'; const now=Date.now();
-  const row=await db.prepare("SELECT COUNT(*) AS n FROM bf_auth_attempts WHERE kind=? AND ip=? AND created_at>datetime('now','-15 minutes')").bind(kind,ip).first();
-  if(Number(row?.n||0)>=limit)return false;
-  await db.prepare('INSERT INTO bf_auth_attempts(kind,ip,created_at) VALUES(?,?,CURRENT_TIMESTAMP)').bind(kind,ip).run();
-  return true;
+async function adminData(db, st, n) {
+  await runRecurring(db, n);
+  const R0 = rng(n.date), pct = +st.commission, m = R0.m, wk = R0.w, Q = [], ix = {};
+  const add = (k, sql, ...a) => { ix[k] = Q.length; Q.push(db.prepare(sql).bind(...a)); };
+  const PAY = "SELECT pay,COALESCE(SUM(amount+prod_total),0) t FROM bp_appts WHERE status='done' AND date BETWEEN ? AND ? GROUP BY pay";
+  periodStmts(db).forEach((s, k) => { ix['per' + k] = Q.length; Q.push(s); });
+  add('staff', "SELECT id,name,role,active,comm FROM bp_staff WHERE active=1 OR id IN (SELECT staff_id FROM bp_appts WHERE status='done' AND date>=?) OR id IN (SELECT staff_id FROM bp_payouts WHERE date>=?) ORDER BY role DESC,active DESC,name", m, m);
+  add('paid', 'SELECT staff_id s,SUM(amount) t FROM bp_payouts WHERE date>=? GROUP BY staff_id', m);
+  add('cashIn', "SELECT COALESCE(SUM(amount+prod_total),0) t FROM bp_appts WHERE status='done' AND pay='efectivo' AND date=?", n.date);
+  add('cashFees', "SELECT COALESCE(SUM(amount),0) t FROM bp_fees WHERE paid=1 AND COALESCE(pay,'efectivo')='efectivo' AND paid_date=?", n.date);
+  add('cashOut', "SELECT COALESCE(SUM(amount),0) t FROM bp_expenses WHERE date=? AND pay='efectivo'", n.date);
+  add('cashClosed', 'SELECT * FROM bp_cash WHERE date=?', n.date);
+  add('cashHist', 'SELECT * FROM bp_cash ORDER BY date DESC LIMIT 10');
+  add('feesM', 'SELECT COALESCE(SUM(amount),0) t FROM bp_fees WHERE paid=1 AND paid_date>=?', m);
+  add('expList', 'SELECT * FROM bp_expenses WHERE date>=? ORDER BY date DESC,rowid DESC', wk < m ? wk : m);
+  add('byPayM', "SELECT pay,COALESCE(SUM(amount+prod_total),0) t FROM bp_appts WHERE status='done' AND date>=? GROUP BY pay", m);
+  add('dm14', "SELECT date d,COALESCE(SUM(amount+prod_total),0) t FROM bp_appts WHERE status='done' AND date>=? GROUP BY date", addD(n.date, -13));
+  add('sAll', 'SELECT id,role,comm FROM bp_staff');
+  const RG = { day: [n.date, n.date, 'today'], week: [wk, n.date, 'week'], month: [m, n.date, 'month'] };
+  for (const [k, [a, b]] of Object.entries(RG)) {
+    add('fFees' + k, 'SELECT COALESCE(SUM(amount),0) t FROM bp_fees WHERE paid=1 AND paid_date BETWEEN ? AND ?', a, b);
+    add('fExp' + k, 'SELECT category,amount FROM bp_expenses WHERE date BETWEEN ? AND ?', a, b);
+    add('fPay' + k, PAY, a, b);
+    add('fPayF' + k, "SELECT COALESCE(pay,'efectivo') pay,COALESCE(SUM(amount),0) t FROM bp_fees WHERE paid=1 AND paid_date BETWEEN ? AND ? GROUP BY 1", a, b);
+    add('fPaid' + k, 'SELECT COALESCE(SUM(amount),0) t FROM bp_payouts WHERE date BETWEEN ? AND ?', a, b);
+    add('fCogs' + k, "SELECT COALESCE(SUM(i.qty*i.cost),0) t FROM bp_items i JOIN bp_appts a ON a.id=i.appt_id WHERE a.status='done' AND a.date BETWEEN ? AND ?", a, b);
+    add('fSales' + k, "SELECT i.name,SUM(i.qty) u,SUM(i.qty*i.price) t FROM bp_items i JOIN bp_appts a ON a.id=i.appt_id WHERE a.status='done' AND a.date BETWEEN ? AND ? GROUP BY i.product_id,i.name ORDER BY t DESC", a, b);
+  }
+  add('clients', "SELECT * FROM bp_clients WHERE id!='c_mostrador' ORDER BY last_visit IS NULL,last_visit DESC LIMIT 300");
+  add('debts', 'SELECT client_id c,SUM(amount) t FROM bp_fees WHERE paid=0 GROUP BY client_id');
+  add('promos', 'SELECT * FROM bp_promos ORDER BY start DESC LIMIT 50');
+  add('sales', "SELECT i.name,SUM(i.qty) u,SUM(i.qty*i.price) t FROM bp_items i JOIN bp_appts a ON a.id=i.appt_id WHERE a.status='done' AND a.date>=? GROUP BY i.product_id,i.name ORDER BY t DESC", m);
+  add('staffAll', 'SELECT id,name,role,active,comm FROM bp_staff ORDER BY role DESC,active DESC,name');
+  add('recurring', 'SELECT * FROM bp_recurring ORDER BY day,concept');
+  const res = await db.batch(Q), rw = k => res[ix[k]].results, one = k => rw(k)[0];   // todo lo anterior: UN solo viaje a D1
+  const rows = [perMap(res[ix.per0]), perMap(res[ix.per1]), perMap(res[ix.per2])], staff = rw('staff');
+  const paid = Object.fromEntries(rw('paid').map(r => [r.s, r.t]));
+  const cashIn = one('cashIn').t + one('cashFees').t, cashOut = one('cashOut').t, cash = cashIn;
+  const caja = { in: cashIn, out: cashOut, expected: cashIn - cashOut, closed: one('cashClosed') || null, history: rw('cashHist') };
+  const team = staff.map(s => ({ id: s.id, name: s.name, role: s.role, active: !!s.active, paid: paid[s.id] || 0, comm: s.comm, ...pack(s.role, s.comm ?? pct, rows, s.id) }));
+  const fees = one('feesM').t;
+  const month = { income: team.reduce((t, x) => t + x.month.t, 0) + fees, fees, products: team.reduce((t, x) => t + x.month.p, 0), commissions: team.reduce((t, x) => t + x.month.c, 0) };
+  const expList = rw('expList'), exp = expList.filter(e => e.date >= m);
+  month.byCat = {}; for (const e of exp) { const k = e.category || 'Otros'; month.byCat[k] = (month.byCat[k] || 0) + e.amount; }
+  month.byPay = { efectivo: 0, transferencia: 0 }; for (const r of rw('byPayM')) month.byPay[r.pay === 'transferencia' ? 'transferencia' : 'efectivo'] += r.t;
+  const dm14 = Object.fromEntries(rw('dm14').map(r => [r.d, r.t]));
+  const daily = Array.from({ length: 14 }, (_, i) => { const d = addD(n.date, i - 13); return { d, t: dm14[d] || 0 }; });
+  month.expenses = exp.reduce((t, x) => t + x.amount, 0); month.net = month.income - month.commissions - month.expenses;
+  const sAll = rw('sAll'), fin = {};
+  for (const [k, [a, b, pk]] of Object.entries(RG)) {
+    const pc = sAll.map(s => pack(s.role, s.comm ?? pct, rows, s.id)[pk]);
+    const f = { from: a, to: b, products: pc.reduce((t, x) => t + x.p, 0), commissions: pc.reduce((t, x) => t + x.c, 0) };
+    f.fees = one('fFees' + k).t;
+    f.income = pc.reduce((t, x) => t + x.t, 0) + f.fees;
+    const ex = rw('fExp' + k);
+    f.byCat = {}; for (const e of ex) { const c = e.category || 'Otros'; f.byCat[c] = (f.byCat[c] || 0) + e.amount; }
+    f.expenses = ex.reduce((t, x) => t + x.amount, 0); f.net = f.income - f.commissions - f.expenses;
+    f.byPay = { efectivo: 0, transferencia: 0 };
+    for (const r of rw('fPay' + k)) f.byPay[r.pay === 'transferencia' ? 'transferencia' : 'efectivo'] += r.t;
+    for (const r of rw('fPayF' + k)) f.byPay[r.pay === 'transferencia' ? 'transferencia' : 'efectivo'] += r.t;
+    f.paid = one('fPaid' + k).t; f.cogs = one('fCogs' + k).t; f.sales = rw('fSales' + k);
+    fin[k] = f;
+  }
+  const clients = rw('clients'), debts = Object.fromEntries(rw('debts').map(r => [r.c, r.t]));
+  clients.forEach(c => { c.debt = debts[c.id] || 0; });
+  const staff_all = rw('staffAll').map(s => ({ ...s, active: !!s.active }));
+  return { maint: await maintInfo(db), daily, sales: rw('sales'), staff_all, promos: rw('promos'), cash, caja, recurring: rw('recurring'), team, month, fin, expenses: expList, clients, settings: { name: st.name, commission: +st.commission, address: st.address || '', phone: st.phone || '', instagram: st.instagram || '', schedule: JSON.parse(st.schedule || '{}'), book_days: +st.book_days || 3, slot_step: +st.slot_step || 15, logo: st.logo || null, late_mode: ['off', 'fee'].includes(st.late_mode) ? st.late_mode : 'warn', late_hours: +st.late_hours || 1, late_pct: +st.late_pct || 50, pin_max: +st.pin_max || 5, pin_lock: +st.pin_lock || 15, security: { question: st.sec_q || '', set: !!st.sec_a } }, today: n.date, now: n.date + 'T' + hm(n.min) };
 }
 
-// ═══════════════ Sincronización con la barbería (Worker ↔ Worker) ═══════════════
-// Secrets/variables en el Worker de Santi: SYNC_KEY (la misma que en la barbería), SYNC_URL (https://... del Worker de la barbería),
-// SYNC_ACTIVO=0 para cortar el vínculo sin perder nada. Cada cambio en un turno deja una fila en bf_sync_outbox (por triggers de D1);
-// se envía el turno COMPLETO tal como está en este momento, así que los reintentos y el orden no importan.
-const SYNC_TIMEOUT_MS = 4000;
-const syncKeyOk = env => !!(env && env.SYNC_KEY && String(env.SYNC_KEY).length >= 16 && String(env.SYNC_ACTIVO ?? '1') !== '0');
-const syncOn = env => syncKeyOk(env) && !!env.SYNC_URL;
-const syncBase = env => String(env.SYNC_URL).replace(/\/+$/, '');
-const syncHeaders = env => ({ 'content-type': 'application/json', 'x-sync-key': String(env.SYNC_KEY) });
-async function syncAuthOk(req, env) { if (!syncKeyOk(env)) return false; return (await sha256(req.headers.get('x-sync-key') || '')) === (await sha256(String(env.SYNC_KEY))); }
-async function syncSnapshot(db, id) {
-  const a = await db.prepare('SELECT a.*,c.id AS cid,c.name AS cname,c.whatsapp AS cwa FROM bf_appointments a JOIN bf_clients c ON c.id=a.client_id WHERE a.id=?').bind(id).first();
-  if (!a) return null;
-  return { origen: 'santi', external_id: a.id, fausto_id: a.ext_id || null,
-    cliente: { external_id: a.cid, name: a.cname, whatsapp: a.cwa },
-    turno: { date: a.date, time: String(a.time).slice(0, 5), duration: a.duration, service_id: a.service_id, service_name: a.service_name, price: a.price, status: a.status, source: a.source, notes: a.notes || '', late_cancel: a.late_cancel, cancel_reason: a.cancel_reason || '', created_at: a.created_at } };
+
+// ═══════════════ Sincronización con el sistema de Santi (Worker ↔ Worker) ═══════════════
+// Secrets: SYNC_KEY (clave compartida), SYNC_STAFF_ID (id de Santi en bp_staff), SYNC_URL (https://... del Worker de Santi, para avisarle
+// cuando acá se cancela/mueve/cierra un turno suyo). Opcional: SYNC_CONTAR_INGRESOS=1 (los cortes de Santi cuentan como ingreso de la barbería).
+// Sin SYNC_KEY todo esto queda apagado. Para cortar el vínculo: borrar SYNC_KEY o poner SYNC_ACTIVO=0.
+const SYNC_SRC = 'santi';
+const syncOn = env => !!(env && env.SYNC_KEY && String(env.SYNC_KEY).length >= 16 && String(env.SYNC_ACTIVO ?? '1') !== '0');
+async function syncAuth(req, env) { if (!syncOn(env)) return false; const k = req.headers.get('x-sync-key') || ''; return (await hash(k)) === (await hash(String(env.SYNC_KEY))); }
+const slug = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+async function syncStaff(db, env) {
+  const s = env.SYNC_STAFF_ID ? await db.prepare('SELECT id,name FROM bp_staff WHERE id=?').bind(env.SYNC_STAFF_ID).first() : null;
+  if (!s) throw err(503, 'Falta SYNC_STAFF_ID o no existe ese barbero');
+  return s;
 }
-async function syncFail(db, row, status, msg, retry, silent) {
-  const intentos = (row.intentos || 0) + 1, wait = Math.min(30 * 60000, 60000 * 2 ** Math.min(intentos, 5));
-  await db.prepare('UPDATE bf_sync_outbox SET estado=?,intentos=?,proximo=?,ultimo_error=? WHERE appt_id=? AND rev=?').bind(retry ? 'pendiente' : 'error', intentos, Date.now() + wait, String(msg).slice(0, 200), row.appt_id, row.rev).run();
-  if (!silent && (!retry || intentos === 5)) await notify(db, 'sync', status === 409 ? 'Choque con la agenda de la barbería' : 'No se pudo avisar a la barbería', `${String(msg).slice(0, 160)} (turno ${row.appt_id})`);
-  return { state: status === 409 ? 'conflict' : retry ? 'retry' : 'error', error: msg };
+async function syncClient(db, name, wa) {
+  wa = String(wa || '').replace(/\D/g, ''); name = String(name || '').trim().slice(0, 80);
+  if (!name || wa.length < 8) throw err(400, 'Cliente inválido');
+  const c = (await db.prepare('SELECT id,name FROM bp_clients WHERE substr(whatsapp,-10)=? ORDER BY visits DESC,rowid').bind(wa.slice(-10)).all()).results.find(r => sameName(r.name, name));
+  if (c) return c.id;
+  const id = uid('c'); await db.prepare('INSERT INTO bp_clients(id,name,whatsapp) VALUES(?,?,?)').bind(id, name, wa).run(); return id;
 }
-async function syncSendRow(env, db, row, opts = {}) {
-  const snap = await syncSnapshot(db, row.appt_id);
-  if (!snap) { await db.prepare('DELETE FROM bf_sync_outbox WHERE appt_id=?').bind(row.appt_id).run(); return { state: 'ok' }; }
-  snap.rev = row.rev;
-  let res, body = {};
+async function syncService(db, t) {
+  const nm = slug(t.service_name), all = (await db.prepare('SELECT id,name FROM bp_services').all()).results;
+  const hit = all.find(x => slug(x.name) === nm); if (hit) return hit.id;
+  const id = 'sync_' + String(t.service_id || nm).replace(/[^\w-]/g, '').slice(0, 30);
+  await db.prepare('INSERT OR IGNORE INTO bp_services(id,name,price,duration,online,addon) VALUES(?,?,?,?,0,0)').bind(id, String(t.service_name).slice(0, 80), t.price, t.duration).run();
+  return id;
+}
+async function syncUpsert(db, env, ctx, B) {
+  const t = B.turno || {}, c = B.cliente || {}, eid = String(B.external_id || ''), rev = Math.floor(+B.rev);
+  if (!/^[\w-]{1,64}$/.test(eid) || !Number.isFinite(rev)) throw err(400, 'external_id o rev inválido');
+  if (!isDate(t.date) || !isTime(t.time)) throw err(400, 'Fecha u hora inválida');
+  const dur = Math.round(+t.duration), price = Math.round(+t.price);
+  if (!(dur >= 5 && dur <= 600) || !(price >= 0) || !String(t.service_name || '').trim()) throw err(400, 'Servicio inválido');
+  if (!['pending', 'cancelled', 'no_show', 'done'].includes(t.status)) throw err(400, 'Estado inválido');
+  t.duration = dur; t.price = price;
+  if (await db.prepare('SELECT 1 x FROM bp_tomb WHERE ext_id=?').bind(eid).first()) return { ok: true, id: eid, ignored: true }; // turno borrado a propósito acá: no se vuelve a crear
+  const staff = await syncStaff(db, env); let ex = await db.prepare('SELECT * FROM bp_appts WHERE ext_src=? AND ext_id=?').bind(SYNC_SRC, eid).first();
+  if (!ex && B.fausto_id) { // turno cargado acá que Santi acaba de copiar y todavía no quedó vinculado: se vincula, no se duplica
+    ex = await db.prepare('SELECT * FROM bp_appts WHERE id=? AND ext_src IS NULL AND staff_id=?').bind(String(B.fausto_id), staff.id).first();
+    if (ex) await db.prepare('UPDATE bp_appts SET ext_src=?,ext_id=?,ext_rev=NULL WHERE id=?').bind(SYNC_SRC, eid, ex.id).run();
+  }
+  const open = x => ['pending', 'unrecorded'].includes(x);
+  const cname = String(c.name || '').slice(0, 30), fd2 = `${t.date.slice(8)}/${t.date.slice(5, 7)} ${t.time}`;
+  if (!ex) {
+    // Sin bloqueos: se carga aunque el horario ya tenga otro turno (sobreturno).
+    const cid = await syncClient(db, c.name, c.whatsapp), sid = await syncService(db, t), id = uid('a');
+    const done = t.status === 'done', amt = done && (env.SYNC_CONTAR_INGRESOS === '1' || t.source === 'barberia') ? price : 0;
+    await db.batch([
+      db.prepare("INSERT INTO bp_appts(id,client_id,staff_id,service_id,service_name,price,duration,date,time,kind,status,pay,amount,ext_src,ext_id,ext_rev) VALUES(?,?,?,?,?,?,?,?,?,'turno',?,?,?,?,?,?)")
+        .bind(id, cid, staff.id, sid, String(t.service_name).slice(0, 80), price, dur, t.date, t.time, t.status, done && amt ? 'efectivo' : null, amt, SYNC_SRC, eid, rev),
+      ...(done ? [db.prepare('UPDATE bp_clients SET visits=visits+1,total_spent=total_spent+?,last_visit=? WHERE id=?').bind(amt, t.date, cid)] : []),
+      ...(t.status === 'no_show' ? [db.prepare('UPDATE bp_clients SET no_shows=no_shows+1 WHERE id=?').bind(cid)] : [])]);
+    if (t.status === 'pending') ctx.waitUntil(notifyStaff(env, db, staff.id, `Turno nuevo (web de Santi): ${cname} · ${fd2}`));
+    return { ok: true, id, created: true };
+  }
+  if (ex.ext_rev != null && ex.ext_rev >= rev) return { ok: true, skipped: 'version vieja' };
+  const bump = () => db.prepare('UPDATE bp_appts SET ext_rev=? WHERE id=?').bind(rev, ex.id);
+  if (!open(ex.status)) { await bump().run(); return { ok: true, skipped: 'turno ya cerrado' }; }
+  if (t.status === 'pending') {
+    const changed = ex.date !== t.date || ex.time !== t.time || ex.duration !== dur;
+    await db.prepare("UPDATE bp_appts SET date=?,time=?,duration=?,price=?,service_name=?,status='pending',reminded=CASE WHEN ?=1 THEN 0 ELSE reminded END,ext_rev=? WHERE id=?")
+      .bind(t.date, t.time, dur, price, String(t.service_name).slice(0, 80), changed ? 1 : 0, rev, ex.id).run();
+    if (changed) ctx.waitUntil(notifyStaff(env, db, ex.staff_id, `Turno de Santi reprogramado: ${cname} · ${fd2}`));
+    return { ok: true, updated: true };
+  }
+  if (t.status === 'cancelled') {
+    await db.batch([db.prepare("UPDATE bp_appts SET status='cancelled',ext_rev=? WHERE id=?").bind(rev, ex.id), ...releaseDeadStmts(db)]);
+    ctx.waitUntil(notifyStaff(env, db, ex.staff_id, `Turno de Santi cancelado: ${cname} · ${fd2}`, 'cancel'));
+    return { ok: true, cancelled: true };
+  }
+  if (t.status === 'no_show') {
+    await db.batch([db.prepare("UPDATE bp_appts SET status='no_show',ext_rev=? WHERE id=?").bind(rev, ex.id), db.prepare('UPDATE bp_clients SET no_shows=no_shows+1 WHERE id=?').bind(ex.client_id), ...releaseDeadStmts(db)]);
+    return { ok: true, no_show: true };
+  }
+  const amt = env.SYNC_CONTAR_INGRESOS === '1' || t.source === 'barberia' ? price : 0;
+  await db.batch([db.prepare("UPDATE bp_appts SET status='done',pay=?,amount=?,price=?,ext_rev=? WHERE id=?").bind(amt ? 'efectivo' : null, amt, price, rev, ex.id),
+    db.prepare('UPDATE bp_clients SET visits=visits+1,total_spent=total_spent+?,last_visit=? WHERE id=?').bind(amt, ex.date, ex.client_id)]);
+  return { ok: true, done: true };
+}
+async function syncBusy(db, env, u, n) {
+  const staff = await syncStaff(db, env), from = isDate(u.searchParams.get('from')) ? u.searchParams.get('from') : n.date;
+  const lim = new Date(from + 'T12:00:00Z'); lim.setUTCDate(lim.getUTCDate() + 31);
+  let to = isDate(u.searchParams.get('to')) ? u.searchParams.get('to') : from; if (to > lim.toISOString().slice(0, 10)) to = lim.toISOString().slice(0, 10);
+  const busy = [];
+  for (const r of (await db.prepare("SELECT date,time,duration FROM bp_appts WHERE staff_id=? AND kind='turno' AND status IN('pending','done') AND date BETWEEN ? AND ? AND (ext_src IS NULL OR ext_src!=?)").bind(staff.id, from, to, SYNC_SRC).all()).results)
+    busy.push({ date: r.date, start: r.time, end: hm(Math.min(1440, tm(r.time) + r.duration)), kind: 'turno' });
+  for (const b of (await db.prepare('SELECT d1,d2,t1,t2 FROM bp_blocks WHERE d2>=? AND d1<=? AND (staff_id IS NULL OR staff_id=?)').bind(from, to, staff.id).all()).results)
+    for (let d = new Date((b.d1 > from ? b.d1 : from) + 'T12:00:00Z'), e = b.d2 < to ? b.d2 : to; d.toISOString().slice(0, 10) <= e; d.setUTCDate(d.getUTCDate() + 1))
+      busy.push({ date: d.toISOString().slice(0, 10), start: b.t1 || '00:00', end: b.t1 ? b.t2 : '24:00', kind: 'bloqueo' });
+  return { ok: true, busy };
+}
+async function syncRoute(req, db, env, ctx, u, p, B, n) {
+  if (!(await syncAuth(req, env))) throw err(401, 'Clave de sincronización inválida o sync apagado');
+  if (p === '/api/sync/ping') { const s = await syncStaff(db, env); return J(200, { ok: true, staff: s }); }
+  if (p === '/api/sync/ocupado' && req.method === 'GET') return J(200, await syncBusy(db, env, u, n));
+  if (p === '/api/sync/turno' && req.method === 'POST') return J(200, await syncUpsert(db, env, ctx, B));
+  throw err(404, 'No encontrado');
+}
+
+// Turnos cargados en la barbería (web o panel) para Santi → se copian a su sistema (cliente, precio, horario, aviso). Se envía el turno
+// COMPLETO; si el sistema de Santi no responde queda en bp_sync_out y se reintenta (cron + cada movimiento).
+async function syncSendOut(env, db, r) {
+  const ok = () => db.prepare("UPDATE bp_sync_out SET estado='ok',ultimo_error=NULL WHERE appt_id=?").bind(r.appt_id).run();
+  const a = await db.prepare('SELECT a.*,c.name cname,c.whatsapp cwa FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE a.id=?').bind(r.appt_id).first();
+  if (!a || a.kind !== 'turno' || a.ext_src || a.staff_id !== env.SYNC_STAFF_ID || a.status !== 'pending') return ok();
+  const items = (await db.prepare('SELECT name,qty FROM bp_items WHERE appt_id=?').bind(a.id).all()).results;
+  const body = { op: 'create', fausto_id: a.id, cliente: { name: a.cname, whatsapp: a.cwa },
+    turno: { date: a.date, time: a.time, duration: a.duration, service_id: a.service_id, service_name: a.service_name, price: a.price, notes: items.length ? 'Productos: ' + items.map(i => `${i.name} x${i.qty}`).join(', ') : '', created_at: a.created_at } };
+  const fail = async (status, msg, retry) => {
+    const n = (r.intentos || 0) + 1, wait = Math.min(30 * 60000, 60000 * 2 ** Math.min(n, 5));
+    await db.prepare('UPDATE bp_sync_out SET estado=?,intentos=?,proximo=?,ultimo_error=? WHERE appt_id=?').bind(retry ? 'pendiente' : 'error', n, Date.now() + wait, String(msg).slice(0, 200), r.appt_id).run();
+    if (!retry || n === 5) await notifyStaff(env, db, a.staff_id, `No se pudo cargar en el sistema de Santi el turno de ${String(a.cname).slice(0, 30)} (${a.date.slice(8)}/${a.date.slice(5, 7)} ${a.time}): ${String(msg).slice(0, 120)}`, 'cancel');
+  };
+  let res, j = {};
   try {
-    res = await fetch(syncBase(env) + '/api/sync/turno', { method: 'POST', headers: syncHeaders(env), body: JSON.stringify(snap), signal: AbortSignal.timeout(SYNC_TIMEOUT_MS) });
-    body = await res.json().catch(() => ({}));
-  } catch (e) { return syncFail(db, row, 0, 'Sin conexión con la barbería', true, opts.silent); }
-  if (res.ok) { await db.prepare("UPDATE bf_sync_outbox SET estado='ok',ultimo_error=NULL WHERE appt_id=? AND rev=?").bind(row.appt_id, row.rev).run(); return { state: 'ok', body }; }
-  return syncFail(db, row, res.status, body.error || 'Error ' + res.status, res.status >= 500 || [401, 403, 408, 429].includes(res.status), opts.silent);
+    res = await fetch(String(env.SYNC_URL).replace(/\/+$/, '') + '/api/sync/inbound', { method: 'POST', headers: { 'content-type': 'application/json', 'x-sync-key': String(env.SYNC_KEY) }, body: JSON.stringify(body), signal: AbortSignal.timeout(4000) });
+    j = await res.json().catch(() => ({}));
+  } catch (e) { return fail(0, 'Sin conexión con el sistema de Santi', true); }
+  if (res.ok && j.id) { await db.batch([db.prepare('UPDATE bp_appts SET ext_src=?,ext_id=?,ext_rev=0 WHERE id=? AND ext_src IS NULL').bind(SYNC_SRC, String(j.id), a.id), db.prepare("UPDATE bp_sync_out SET estado='ok',ultimo_error=NULL WHERE appt_id=?").bind(r.appt_id)]); return; }
+  return fail(res.status, j.error || 'Error ' + res.status, res.status >= 500 || [401, 403, 408, 429].includes(res.status));
 }
-async function syncFlush(env, db, limit = 8) {
-  if (!syncOn(env) || !db) return 0;
-  const rows = (await db.prepare("SELECT * FROM bf_sync_outbox WHERE estado='pendiente' AND proximo<=? AND rev>? ORDER BY rev LIMIT ?").bind(Date.now(), Date.now() - 7 * 864e5, limit).all()).results || [];
-  for (const r of rows) await syncSendRow(env, db, r).catch(e => console.error('SYNC_ERROR', String(e?.message || e)));
-  await db.prepare("DELETE FROM bf_sync_outbox WHERE estado='ok' AND rev<?").bind(Date.now() - 30 * 864e5).run();
+async function syncFlushOut(env, db, limit = 6) {
+  if (!syncOn(env) || !env.SYNC_URL || !env.SYNC_STAFF_ID) return 0;
+  const rows = (await db.prepare("SELECT * FROM bp_sync_out WHERE estado='pendiente' AND proximo<=? ORDER BY t LIMIT ?").bind(Date.now(), limit).all()).results;
+  for (const r of rows) await syncSendOut(env, db, r).catch(e => console.error('SYNC_OUT_ERROR', String(e?.message || e)));
+  await db.prepare("DELETE FROM bp_sync_out WHERE estado='ok' AND t<?").bind(Date.now() - 30 * 864e5).run();
   return rows.length;
 }
-// Reserva pública: antes de confirmar, la barbería tiene que aceptar el turno (así no se pisa con uno cargado allá para Santi).
-async function syncBookGate(env, db, id) {
-  if (!syncOn(env)) return { state: 'off' };
-  const row = await db.prepare('SELECT * FROM bf_sync_outbox WHERE appt_id=?').bind(id).first();
-  return row ? syncSendRow(env, db, row, { silent: true }) : { state: 'off' };
-}
-// Horarios que la barbería ya tiene ocupados para Santi (turnos cargados allá + bloqueos). Si no responde, no bloquea la reserva.
-const rbCache = new Map();
-async function remoteBusy(env, date) {
-  if (!syncOn(env)) return new Set();
-  const hit = rbCache.get(date); if (hit && Date.now() - hit.t < 15000) return hit.s;
-  const out = new Set();
+// Horarios que Santi ya tiene ocupados en su sistema (turnos propios + bloqueos), en minutos del día. Si no responde, no bloquea nada.
+const sbCache = new Map();
+async function santiExtra(env, date, staffId) {
+  if (!syncOn(env) || !env.SYNC_URL || !staffId || staffId !== env.SYNC_STAFF_ID) return [];
+  const hit = sbCache.get(date); if (hit && Date.now() - hit.t < 15000) return hit.v;
   try {
-    const r = await fetch(`${syncBase(env)}/api/sync/ocupado?from=${date}&to=${date}`, { headers: syncHeaders(env), signal: AbortSignal.timeout(2500) });
-    if (!r.ok) return out;
-    for (const b of (await r.json()).busy || []) { if (b.date !== date) continue; for (let m = Math.floor(minutes(b.start) / 15) * 15; m < minutes(b.end); m += 15) out.add(hhmm(m)); }
-    rbCache.set(date, { t: Date.now(), s: out });
-  } catch (e) { console.error('SYNC_BUSY_ERROR', String(e?.message || e)); }
-  return out;
+    const r = await fetch(`${String(env.SYNC_URL).replace(/\/+$/, '')}/api/sync/ocupado?from=${date}&to=${date}`, { headers: { 'x-sync-key': String(env.SYNC_KEY) }, signal: AbortSignal.timeout(2500) });
+    if (!r.ok) return [];
+    const v = ((await r.json()).cells || []).filter(c => c.date === date).map(c => tm(c.time)); sbCache.set(date, { t: Date.now(), v }); return v;
+  } catch (e) { return []; }
 }
-// La barbería cambió acá un turno de Santi (cancelar, mover, cerrar): se aplica sin volver a avisarle (no hay eco).
-async function syncCreate(db, b) {
-  const fid = String(b.fausto_id || ''), t = b.turno || {}, c = b.cliente || {};
-  if (!/^[\w-]{1,64}$/.test(fid)) return json(400, { error: 'fausto_id inválido' });
-  const dup = await db.prepare('SELECT id FROM bf_appointments WHERE ext_id=?').bind(fid).first();
-  if (dup) return json(200, { ok: true, id: dup.id, existing: true });
-  const time = String(t.time || '').slice(0, 5), dur = Math.round(+t.duration), price = Math.round(+t.price), wa = cleanWA(c.whatsapp), name = String(c.name || '').trim().slice(0, 120);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date || '')) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !(dur >= 1 && dur <= 600) || !(price >= 0) || !String(t.service_name || '').trim() || !name || wa.length < 8) return json(400, { error: 'Datos del turno inválidos' });
-  const sl = slotTimes(time, dur); if (sl.some(x => minutes(x) >= 1440)) return json(400, { error: 'El turno pasa de medianoche' });
-  // Sin bloqueos: la barbería puede cargar turnos al horario que quiera, aunque ya haya otro (sobreturno). Los horarios que ya eran de otro turno o bloqueo no se pisan.
-  const nm = String(t.service_name).trim().toLowerCase(), byName = (await db.prepare('SELECT id,name FROM bf_services').all()).results.find(x => String(x.name).trim().toLowerCase() === nm);
-  const sid = byName ? byName.id : 'fx_' + String(t.service_id || '').replace(/[^\w-]/g, '').slice(0, 30);
-  const old = await clientByWA(db, wa), cid = old?.id || uid('c'), id = uid('a'), nid = uid('n');
-  const stm = [];
-  if (!old) stm.push(db.prepare('INSERT INTO bf_clients(id,name,whatsapp) VALUES(?,?,?)').bind(cid, name, wa));
-  stm.push(db.prepare("INSERT INTO bf_appointments(id,client_id,service_id,service_name,price,duration,date,time,status,source,notes,ext_id) VALUES(?,?,?,?,?,?,?,?,'pending','barberia',?,?)").bind(id, cid, sid, String(t.service_name).trim().slice(0, 80), price, dur, t.date, time, String(t.notes || '').slice(0, 300), fid));
-  for (const x of sl) stm.push(db.prepare('INSERT OR IGNORE INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,?)').bind(t.date, x, id, 'appointment'));
-  stm.push(db.prepare('INSERT INTO bf_notifications(id,kind,title,body) VALUES(?,?,?,?)').bind(nid, 'booking', 'Nuevo turno (barbería)', `${name} · ${String(t.service_name).trim()} · ${t.date} · ${time}`));
-  try { await db.batch(stm); } catch (e) { return json(500, { error: 'No se pudo guardar el turno en el sistema de Santi' }); }
-  await db.prepare("UPDATE bf_sync_outbox SET estado='ok',ultimo_error=NULL WHERE appt_id=?").bind(id).run();
-  return json(200, { ok: true, id });
-}
-async function syncInbound(db, b) {
-  if (b.op === 'create') return syncCreate(db, b);
-  const id = String(b.external_id || ''), a = await db.prepare('SELECT * FROM bf_appointments WHERE id=?').bind(id).first();
-  if (!a) return json(404, { error: 'Turno no encontrado en el sistema de Santi' });
-  if (a.status !== 'pending') return json(200, { ok: true, skipped: 'ya estaba cerrado' });
-  const quiet = () => db.prepare("UPDATE bf_sync_outbox SET estado='ok',ultimo_error=NULL WHERE appt_id=?").bind(id).run();
-  const hhm = String(a.time).slice(0, 5);
-  if (b.op === 'remove') { // la barbería borró un turno (p. ej. cargado dos veces): se saca sin contarlo como cancelación ni avisarle al cliente
-    await db.batch([db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(id), db.prepare('DELETE FROM bf_sync_outbox WHERE appt_id=?').bind(id), db.prepare("DELETE FROM bf_appointments WHERE id=? AND status='pending'").bind(id)]);
-    return json(200, { ok: true });
-  }
-  if (b.op === 'cancel') {
-    const r = await cancelAppointment(db, a, { late: !!b.late, source: 'barberia', reason: 'Cancelado desde la barbería' });
-    if (!r.ok) return json(409, { error: 'Ese turno ya había sido modificado en el sistema de Santi' });
-    await quiet(); return json(200, { ok: true });
-  }
-  if (b.op === 'no_show') {
-    const g = await db.prepare("UPDATE bf_appointments SET status='no_show',no_show_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(id).run();
-    if (Number(g?.meta?.changes || 0) !== 1) return json(409, { error: 'Ese turno ya había sido modificado' });
-    await db.batch([db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(id), db.prepare('UPDATE bf_clients SET no_shows=no_shows+1 WHERE id=?').bind(a.client_id)]);
-    await quiet(); return json(200, { ok: true });
-  }
-  if (b.op === 'done') {
-    const g = await db.prepare("UPDATE bf_appointments SET status='done' WHERE id=? AND status='pending'").bind(id).run();
-    if (Number(g?.meta?.changes || 0) !== 1) return json(409, { error: 'Ese turno ya había sido modificado' });
-    const fin = b.amount != null && b.amount !== '' && Number.isFinite(+b.amount) && +b.amount >= 0 ? Math.round(+b.amount) : a.price;
-    await db.batch([db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(id), db.prepare('UPDATE bf_appointments SET price=? WHERE id=?').bind(fin, id),
-      db.prepare('UPDATE bf_clients SET visits=visits+1,total_spent=total_spent+?,last_visit=? WHERE id=?').bind(fin, a.date, a.client_id),
-      db.prepare('INSERT INTO bf_daily_summaries(date,turns,revenue,cancelled) VALUES(?,?,?,0) ON CONFLICT(date) DO UPDATE SET turns=turns+1,revenue=revenue+excluded.revenue').bind(a.date, 1, fin)]);
-    await quiet(); return json(200, { ok: true });
-  }
-  if (b.op === 'move') {
-    const date = String(b.date || ''), time = String(b.time || '').slice(0, 5), dur = Math.round(+b.duration) || a.duration;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || dur < 1 || dur > 600) return json(400, { error: 'Fecha u hora inválida' });
-    if (dateDiff(date, today()) < 0 || dateDiff(date, today()) > 365) return json(400, { error: 'La fecha debe estar entre hoy y un año.' });
-    const stm = [db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(id), db.prepare('UPDATE bf_appointments SET date=?,time=?,duration=? WHERE id=? AND status=\'pending\'').bind(date, time, dur, id)];
-    for (const t of slotTimes(time, dur)) stm.push(db.prepare('INSERT OR IGNORE INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,?)').bind(date, t, id, 'appointment'));
-    stm.push(db.prepare('INSERT INTO bf_client_notifications(id,client_id,kind,title,body) VALUES(?,?,?,?,?)').bind(uid('cn'), a.client_id, 'move', 'Tu turno cambió', `Tu turno pasó al ${date} a las ${time}.`));
-    try { await db.batch(stm); } catch (e) { return json(500, { error: 'No se pudo mover el turno en el sistema de Santi' }); }
-    await notify(db, 'move', 'La barbería movió un turno', `${a.service_name} · ${hhm} ${a.date} → ${time} ${date}`);
-    await quiet(); return json(200, { ok: true });
-  }
-  return json(400, { error: 'Operación desconocida' });
+// Avisa al sistema de Santi ANTES de cambiar acá un turno que vino de él. Si no hay SYNC_URL (vínculo cortado), el cambio es solo local.
+async function guardSanti(env, a, op, data = {}) {
+  if (!a || a.ext_src !== SYNC_SRC || !syncOn(env) || !env.SYNC_URL) return;
+  let r, j = {};
+  try {
+    r = await fetch(String(env.SYNC_URL).replace(/\/+$/, '') + '/api/sync/inbound', { method: 'POST', headers: { 'content-type': 'application/json', 'x-sync-key': String(env.SYNC_KEY) }, body: JSON.stringify({ op, external_id: a.ext_id, ...data }), signal: AbortSignal.timeout(4000) });
+    j = await r.json().catch(() => ({}));
+  } catch (e) { throw err(502, 'No se pudo avisar al sistema de Santi. Probá de nuevo en un momento.'); }
+  if (r.ok || r.status === 404) return;
+  throw err(r.status === 409 ? 409 : 502, r.status === 409 ? (j.error || 'Ese cambio choca con la agenda de Santi') : 'No se pudo avisar al sistema de Santi. Probá de nuevo en un momento.');
 }
 
-async function onRequest(context){
-  const {request,env,params}=context;
-  const db=env.DB;
-  const path='/' + (Array.isArray(params.path)?params.path.join('/'):(params.path||''));
-  const method=request.method;
-  if(path==='/health' && method==='GET'){
-    if(!db) return json(503,{ok:false,d1:false,error:'Falta configurar el binding D1 llamado DB.'});
-    try{
-      const r=await db.prepare('SELECT 1 AS ok').first();
-      return json(200,{ok:true,d1:true,select:Number(r?.ok||0)===1});
-    }catch(e){
-      console.error('D1_HEALTH_ERROR', e);
-      return json(503,{ok:false,d1:false,error:'D1 no responde'});
+async function route(req, db, u, p, env, ctx) {
+  const B = req.method === 'POST' ? await req.json().catch(() => ({})) : {}, n = now();
+  if (p.startsWith('/api/sync/')) return syncRoute(req, db, env, ctx, u, p, B, n);
+  if (p === '/api/public') {
+    const t = n.date + 'T' + hm(n.min);
+    if (u.searchParams.get('lite')) { // login de Gestión: solo nombre, logo y equipo
+      const [a, b] = await db.batch([db.prepare('SELECT k,v FROM bp_settings'), db.prepare('SELECT id,name,role FROM bp_staff WHERE active=1 ORDER BY role DESC,name')]);
+      const c = Object.fromEntries(a.results.map(r => [r.k, r.v]));
+      return J(200, { name: c.name, logo: c.logo || null, staff: b.results });
     }
+    const [a, b, c, d, e] = await db.batch([db.prepare('SELECT k,v FROM bp_settings'), db.prepare('SELECT * FROM bp_services ORDER BY price'), db.prepare('SELECT id,name,role FROM bp_staff WHERE active=1 ORDER BY role DESC,name'), db.prepare('SELECT * FROM bp_promos WHERE active=1 AND start<=? AND end>?').bind(t, t), db.prepare('SELECT id,name,description,price,stock,track,photo FROM bp_products WHERE active=1 ORDER BY name')]);
+    const st = Object.fromEntries(a.results.map(r => [r.k, r.v])), sv = b, ss = c, pr = d.results;
+    const prods = e.results.map(p => ({ id: p.id, name: p.name, description: p.description || '', price: p.price, photo: p.photo, left: p.track ? Math.max(0, p.stock) : null, soldout: !!p.track && p.stock <= 0 }));
+    return J(200, { name: st.name, address: st.address || '', phone: st.phone || '', instagram: st.instagram || '', logo: st.logo || null, late: { mode: ['off', 'fee'].includes(st.late_mode) ? st.late_mode : 'warn', hours: +st.late_hours || 1, pct: +st.late_pct || 50 }, days: +st.book_days || 3, promos: pr, services: sv.results.filter(s => s.online && !s.addon).map(s => withPromo(pr, s)), addons: sv.results.filter(s => s.online && s.addon), products: prods, staff: ss.results, today: n.date });
   }
-if(!db) return json(500,{error:'Falta configurar el binding D1 llamado DB.'});
-  try{
-    await dbInitOnce(db);
-    await rolloverOnce(db);
-    let body={};
-    if(method!=='GET'&&method!=='HEAD') {
-      let bodyText='';
-      try{ bodyText=await request.text(); }catch{}
-      if(bodyText){
-        try{ body=JSON.parse(bodyText); }catch{ return json(400,{error:'JSON inválido'}); }
-      }
-    }
+  if (p.startsWith('/api/img/')) {
+    if (/^static-[a-z]+$/.test(p.slice(9))) return Response.redirect(u.origin + '/img/' + p.slice(16) + '.webp', 302);
+    const r = await db.prepare('SELECT mime,data FROM bp_images WHERE id=?').bind(p.slice(9)).first();
+    if (!r) return new Response('No encontrada', { status: 404 });
+    return new Response(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)), { headers: { 'content-type': r.mime, 'cache-control': 'public, max-age=31536000, immutable' } });
+  }
+  if (p === '/api/availability') {
+    const d = u.searchParams.get('date') || ''; await dateOk(db, d);
+    return J(200, { times: await slots(db, d, await pubSvc(db, u.searchParams.get('service'), u.searchParams.get('guest') === '1', (u.searchParams.get('extras') || '').split(',').filter(Boolean)), u.searchParams.get('staff'), await santiExtra(env, d, u.searchParams.get('staff'))) });
+  }
+  if (p === '/api/queue-info') return J(200, await queueInfo(db));
+  if (p === '/api/book' && req.method === 'POST') {
+    await spamCheck(req, db, B, 'turno'); await dateOk(db, B.date);
+    const s = await pubSvc(db, B.service, !!B.guest, B.extras), st = await staffOk(db, B.staff);
+    if (await dupAppt(db, { wa: B.whatsapp, name: B.name }, "a.kind='turno' AND a.staff_id=? AND a.date=? AND a.time=?", [st.id, B.date, B.time], 0, "'pending','done'")) return J(200, { ok: true, dup: true, service: s.name, staff: st.name, date: B.date, time: B.time, price: s.price, products: [], total: s.price });
+    if (!(await slots(db, B.date, s, st.id, await santiExtra(env, B.date, st.id))).includes(B.time)) throw err(409, 'Ese horario ya no está disponible');
+    const cid = await client(db, B.name, B.whatsapp, B.birthday), id = uid('a');
+    const pl = await planItems(db, B.products, []);
+    try { await db.batch([db.prepare("INSERT INTO bp_appts(id,client_id,staff_id,service_id,service_name,price,duration,date,time,kind,extras) VALUES(?,?,?,?,?,?,?,?,?,'turno',?)").bind(id, cid, st.id, s.id, s.name, s.price, s.duration, B.date, B.time, exJson(s)), ...itemStmts(db, id, pl.rows)]); } catch (e) { await giveBack(db, pl.rows); throw e; }
+    ctx.waitUntil(notifyStaff(env, db, st.id, `Turno nuevo: ${String(B.name || '').slice(0, 30)} · ${B.date.slice(8)}/${B.date.slice(5, 7)} ${B.time}${pl.rows.length ? ' · Productos: ' + itemsText(pl.rows) : ''}`));
+    lowNotify(ctx, env, db, pl.low);
+    return J(200, { ok: true, service: s.name, staff: st.name, date: B.date, time: B.time, price: s.price, products: pl.rows.map(r => ({ name: r.name, qty: r.qty, price: r.price })), total: s.price + prodSum(pl.rows) });
+  }
+  if (p === '/api/queue' && req.method === 'POST') {
+    await spamCheck(req, db, B, 'fila');
+    const s = await pubSvc(db, B.service, !!B.guest, B.extras);
+    if (await dupAppt(db, { wa: B.whatsapp, name: B.name }, "a.kind='fila' AND a.service_id=? AND a.date=?", [s.id, n.date], 0) || await dupAppt(db, { wa: B.whatsapp, name: B.name }, "a.kind='fila' AND a.service_id=? AND a.date=?", [s.id, n.date], 900, "'done'")) return J(200, { ok: true, dup: true, service: s.name, position: (await queueInfo(db)).position, products: [], total: s.price });
+    const cid = await client(db, B.name, B.whatsapp, B.birthday), info = await queueInfo(db);
+    const qid = uid('a'), pl = await planItems(db, B.products, []);
+    try { await db.batch([db.prepare("INSERT INTO bp_appts(id,client_id,staff_id,service_id,service_name,price,duration,date,kind,extras) VALUES(?,?,'',?,?,?,?,?,'fila',?)").bind(qid, cid, s.id, s.name, s.price, s.duration, n.date, exJson(s)), ...itemStmts(db, qid, pl.rows)]); } catch (e) { await giveBack(db, pl.rows); throw e; }
+    ctx.waitUntil(notifyAll(env, db, `Nuevo en la fila: ${String(B.name || '').slice(0, 30)}${pl.rows.length ? ' · Productos: ' + itemsText(pl.rows) : ''}`));
+    lowNotify(ctx, env, db, pl.low);
+    return J(200, { ok: true, service: s.name, position: info.position, products: pl.rows.map(r => ({ name: r.name, qty: r.qty, price: r.price })), total: s.price + prodSum(pl.rows) });
+  }
+  if (p === '/api/login' && req.method === 'POST') {
+    const cf = await cfg(db), mx = +cf.pin_max || 5, win = (+cf.pin_lock || 15) * MIN, kS = 'login|' + String(B.staff || '').slice(0, 40), kI = 'loginip|' + await hash(ipOf(req));
+    await lockCheck(db, kS, mx, win); await lockCheck(db, kI, mx * 4, win);
+    const s = await db.prepare('SELECT id,pin_hash FROM bp_staff WHERE id=? AND active=1').bind(B.staff).first();
+    const legacy = !!s && s.pin_hash.startsWith('bf|'), okPin = !!s && (legacy ? s.pin_hash.slice(3) === await sha256(String(B.pin || '')) : s.pin_hash === await hash(String(B.pin || '')));
+    if (!okPin) { await lockHit(db, kS, win); await lockHit(db, kI, win); throw err(401, 'PIN incorrecto'); }
+    if (legacy) await db.prepare('UPDATE bp_staff SET pin_hash=? WHERE id=?').bind(await hash(String(B.pin)), s.id).run(); // el PIN de la versión 1.0 sigue valiendo y se pasa al formato nuevo
+    await lockClear(db, kS);
+    const t = crypto.randomUUID();
+    await db.prepare('INSERT INTO bp_sessions(token,staff_id) VALUES(?,?)').bind(t, s.id).run();
+    return J(200, { ok: true }, { 'set-cookie': `bp_s=${t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000` });
+  }
+  if (p === '/api/recover-info') return J(200, { question: (await cfg(db)).sec_q || null });
+  if (p === '/api/recover' && req.method === 'POST') {
+    const cf = await cfg(db), k = 'recover', np = String(B.pin || '');
+    if (!cf.sec_a) throw err(400, 'Todavía no hay una pregunta de seguridad configurada.');
+    await lockCheck(db, k, 5, 60 * MIN); pinRule(np);
+    const okAns = cf.sec_a.startsWith('bf|') ? cf.sec_a.slice(3) === await sha256(String(B.answer || '').trim().toLowerCase()) : await hash('ans|' + norm(B.answer)) === cf.sec_a;
+    if (!okAns) { await lockHit(db, k, 60 * MIN); throw err(401, 'La respuesta no coincide'); }
+    if (cf.sec_a.startsWith('bf|')) await db.prepare("UPDATE bp_settings SET v=? WHERE k='sec_a'").bind(await hash('ans|' + norm(B.answer))).run();
+    const o = await db.prepare("SELECT id FROM bp_staff WHERE role='owner' AND active=1").first();
+    await db.batch([db.prepare('UPDATE bp_staff SET pin_hash=? WHERE id=?').bind(await hash(np), o.id), db.prepare('DELETE FROM bp_sessions WHERE staff_id=?').bind(o.id)]);
+    await lockClear(db, k); await lockClear(db, 'login|' + o.id);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/logout') return J(200, { ok: true }, { 'set-cookie': 'bp_s=; Path=/; Max-Age=0' });
 
-    if(method==='POST'&&path==='/sync/inbound'){ if(!await syncAuthOk(request,env)) return json(401,{error:'Clave de sincronización inválida o sync apagado'}); return syncInbound(db,body); }
-    if(method==='GET'&&path==='/sync/ocupado'){
-      if(!await syncAuthOk(request,env)) return json(401,{error:'Clave de sincronización inválida o sync apagado'});
-      const u=new URL(request.url),from=u.searchParams.get('from')||today(),to=u.searchParams.get('to')||from;
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||dateDiff(to,from)>31) return json(400,{error:'Rango inválido'});
-      await healSlots(db,from,to);
-      return json(200,{ok:true,cells:((await db.prepare('SELECT date,time FROM bf_slots WHERE date BETWEEN ? AND ? ORDER BY date,time').bind(from,to).all()).results||[]).map(x=>({date:x.date,time:String(x.time).slice(0,5)}))});
-    }
-    if(method==='GET'&&path==='/sync/ping'){ if(!await syncAuthOk(request,env)) return json(401,{error:'Clave de sincronización inválida o sync apagado'}); return json(200,{ok:true}); }
-    if(method==='GET'&&path==='/public') return json(200,await publicData(db));
-    if(method==='GET'&&path==='/push/key') return json(200,{key:pushReady(env)?env.VAPID_PUBLIC_KEY:null});
-    if(method==='GET'&&path==='/push/debug'){
-      const pub=String(env.VAPID_PUBLIC_KEY||''), priv=String(env.VAPID_PRIVATE_KEY||''), subj=String(env.VAPID_SUBJECT||'');
-      return json(200,{hasDB:!!env.DB,pubPresent:!!pub,pubLen:pub.length,privPresent:!!priv,privLen:priv.length,subjPresent:!!subj,subj});
-    }
+  if (p === '/api/push-key') return J(200, { key: pushReady(env) ? env.VAPID_PUBLIC : null });
+  if (p === '/api/push-sub' && req.method === 'POST') {
+    if (!pushReady(env)) throw err(503, 'Los avisos todavía no están configurados.');
+    const sub = cleanSub(B.sub), m = await who(req, db), w = String(B.wa || '').replace(/\D/g, '').slice(-10);
+    if (!sub || (!m && w.length < 8)) throw err(400, 'Suscripción inválida');
+    await saveSub(db, m ? 'staff' : 'client', m ? m.id : w, sub);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/push-unsub' && req.method === 'POST') {
+    const m = await who(req, db), e = String(B.endpoint || '');
+    if (m) await db.prepare("DELETE FROM bp_subs WHERE endpoint=? AND role='staff' AND ref=?").bind(e, m.id).run();
+    else await db.prepare("DELETE FROM bp_subs WHERE endpoint=? AND role='client'").bind(e).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/push-test' && req.method === 'POST') {
+    const m = await who(req, db); if (!m) throw err(401, 'Tenés que iniciar sesión.');
+    if (!pushReady(env)) throw err(503, 'Los avisos todavía no están configurados.');
+    return J(200, { ok: true, sent: await pushToRef(env, db, 'staff', m.id, { title: 'Prueba de avisos', body: 'Si ves este aviso, las notificaciones funcionan ✅', url: '/gestion/', tag: 'test-' + Date.now() }, 300) });
+  }
+  if (p === '/api/my-turns') {
+    const w = (u.searchParams.get('wa') || '').replace(/\D/g, '').slice(-10);
+    if (w.length < 8) throw err(400, 'WhatsApp inválido');
+    const r = (await db.prepare("SELECT a.id,a.date,a.time,a.service_name,a.price,s.name staff,c.name cname FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id JOIN bp_staff s ON s.id=a.staff_id WHERE substr(c.whatsapp,-10)=? AND a.kind='turno' AND a.status='pending' AND a.date>=? ORDER BY a.date,a.time").bind(w, n.date).all()).results;
+    await attachItems(db, r); r.forEach(t => { t.total = t.price + prodSum(t.items); });
+    return J(200, { turns: r });
+  }
+  if (p === '/api/my-cancel' && req.method === 'POST') {
+    const w = String(B.wa || '').replace(/\D/g, '').slice(-10);
+    const a = await db.prepare("SELECT a.id,a.staff_id,a.client_id,a.price,a.date,a.time,a.ext_src,a.ext_id FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE a.id=? AND substr(c.whatsapp,-10)=? AND a.kind='turno' AND a.status='pending'").bind(B.id, w).first();
+    if (!a) throw err(404, 'Turno no encontrado');
+    const cf = await cfg(db), mode = ['off', 'fee'].includes(cf.late_mode) ? cf.late_mode : 'warn', hrs = +cf.late_hours || 1, pct = +cf.late_pct || 50;
+    const mins = (Date.parse(a.date + 'T00:00:00Z') - Date.parse(n.date + 'T00:00:00Z')) / 60000 + tm(a.time) - n.min, late = mode !== 'off' && mins < hrs * 60, fee = late && mode === 'fee' ? Math.round(a.price * pct / 100) : 0;
+    if (late && !B.confirm) throw Object.assign(err(409, `${hrs === 1 ? 'Falta menos de 1 hora' : `Faltan menos de ${hrs} horas`} para tu turno. ` + (fee ? `Si lo cancelás ahora se registra una cancelación tardía de ${money(fee)} (${pct}% del servicio), que se cobra en tu próxima visita.` : 'Avisanos con más tiempo la próxima vez.')), { late: true, fee });
+    await guardSanti(env, a, 'cancel', { late: late ? 1 : 0 });
+    await db.prepare("UPDATE bp_appts SET status='cancelled' WHERE id=?").bind(a.id).run(); await releaseDead(db);
+    if (fee) await db.prepare('INSERT INTO bp_fees(id,client_id,appt_id,amount,date) VALUES(?,?,?,?,?)').bind(uid('f'), a.client_id, a.id, fee, n.date).run();
+    ctx.waitUntil(notifyStaff(env, db, a.staff_id, `Turno cancelado${late ? ' a último momento' : ''}: ${a.date.slice(8)}/${a.date.slice(5, 7)} ${a.time}${fee ? ' · Cobrar ' + money(fee) : ''}`, 'cancel'));
+    return J(200, { ok: true, late, fee });
+  }
+  if (p === '/api/pulse') { // chequeo barato para el polling: solo cuenta los turnos de hoy y los avisos sin leer
+    const m0 = await who(req, db); if (!m0) throw err(401, 'Sesión vencida');
+    const [pa, pb] = await db.batch([db.prepare("SELECT COUNT(*) n,COALESCE(SUM(rowid),0) r,COALESCE(SUM(CASE status WHEN 'done' THEN 1 WHEN 'pending' THEN 2 WHEN 'cancelled' THEN 3 ELSE 4 END),0) s FROM bp_appts WHERE date=?").bind(n.date), db.prepare('SELECT COUNT(*) n FROM bp_notif WHERE staff_id=? AND seen=0').bind(m0.id)]);
+    const x = pa.results[0];
+    return J(200, { sig: x.n + '.' + x.r + '.' + x.s, unread: pb.results[0].n });
+  }
+  if (p.startsWith('/api/loy/')) return loyRoute(LOYH, req, db, env, ctx, p, B, n);
+  const [me, st] = await whoCfg(req, db); if (!me) throw err(401, 'Sesión vencida');
+  if (p.startsWith('/api/fin/')) return finRoute(LOYH, req, db, p, B, me); // PIN de Finanzas (finpin.js)
+  if (me.role === 'owner' && FIN_GATED.test(p)) await finGuard(LOYH, db, req); // finanzas, caja, pagos, copias: solo con el PIN de Finanzas puesto
+  if (p === '/api/me') return J(200, await meData(db, me, st, n));
+  if (p === '/api/boot') { // todo lo que Gestión necesita al abrir, en una sola petición
+    const [m, a] = await Promise.all([meData(db, me, st, n), me.role === 'owner' ? adminSafe(req, db, st, n) : null]);
+    return J(200, { ...m, admin: a });
+  }
+  if (p === '/api/appt/done' && req.method === 'POST') {
+    const a = await mine(db, me, B.id); let { service_id: sid, service_name: sn, price: pr, duration: du } = a;
+    let exs = a.extras, who = a.staff_id; // en la fila general se indica acá de quién fue el corte
+    if (a.kind === 'fila') { if (me.role === 'owner') { if (B.staff) who = (await staffOk(db, B.staff)).id; } else if (!who) who = me.id; if (!who) throw err(400, 'Elegí de quién fue el corte'); }
+    if (B.serviceId && B.serviceId !== sid) { const s = await svcOf(db, B.serviceId, false); sid = s.id; sn = s.name; pr = s.price; du = s.duration; exs = null; }
+    const amt = Number.isFinite(+B.amount) && B.amount !== '' && +B.amount >= 0 ? Math.round(+B.amount) : pr;
+    await guardSanti(env, a, 'done', { amount: amt });
+    const pt = await db.prepare('SELECT COALESCE(SUM(qty*price),0) t,COALESCE(SUM(ROUND(qty*price*comm_pct/100.0)),0) c FROM bp_items WHERE appt_id=?').bind(a.id).first();
+    // Solo cierra si el turno sigue pendiente: si llegan dos pedidos juntos, el segundo no cuenta (ni suma visitas ni plata de más).
+    const up = await db.prepare("UPDATE bp_appts SET status='done',staff_id=?,service_id=?,service_name=?,price=?,duration=?,pay=?,amount=?,extras=?,prod_total=?,prod_comm=? WHERE id=? AND status IN ('pending','unrecorded')").bind(who, sid, sn, pr, du, B.pay === 'transferencia' ? 'transferencia' : 'efectivo', amt, exs, pt.t, Math.round(pt.c), a.id).run();
+    if (!up.meta.changes) throw err(409, 'Ese turno ya fue cerrado');
+    if (a.status === 'unrecorded') await holdBack(db, a.id);
+    await db.prepare('UPDATE bp_clients SET visits=visits+1,total_spent=total_spent+?,last_visit=? WHERE id=?').bind(amt + pt.t, a.date, a.client_id).run();
+    await loyCredit(LOYH, env, db, ctx, a.id); // fidelización: suma la visita (una sola vez por turno) y avisa por push; nunca rompe el cierre del corte
+    return J(200, { ok: true });
+  }
+  if (p === '/api/appt/status' && req.method === 'POST') {
+    const a = await mine(db, me, B.id), s = B.status === 'no_show' ? 'no_show' : 'cancelled';
+    await guardSanti(env, a, s === 'no_show' ? 'no_show' : 'cancel');
+    const up = await db.prepare("UPDATE bp_appts SET status=? WHERE id=? AND status IN ('pending','unrecorded')").bind(s, a.id).run();
+    if (!up.meta.changes) throw err(409, 'Ese turno ya fue cerrado');
+    if (s === 'no_show') await db.prepare('UPDATE bp_clients SET no_shows=no_shows+1 WHERE id=?').bind(a.client_id).run();
+    if (s === 'cancelled' || s === 'no_show') await releaseDead(db);
+    if (s === 'cancelled' && a.kind === 'turno') ctx.waitUntil((async () => notifyClient(env, db, (await db.prepare('SELECT whatsapp FROM bp_clients WHERE id=?').bind(a.client_id).first())?.whatsapp, 'Turno cancelado', `Se canceló tu turno del ${fd(a.date)} a las ${a.time}. Escribinos para reprogramarlo.`))());
+    return J(200, { ok: true });
+  }
 
-    if(method==='GET'&&path==='/availability'){
-      const u=new URL(request.url),date=u.searchParams.get('date'),serviceId=u.searchParams.get('service'),exclude=u.searchParams.get('exclude');
-      const s=await service(db,serviceId);
-      if(!date||!s||!s.online) return json(400,{error:'Datos inválidos'});
-      await healSlots(db,date);
-      const times=await startsFor(db,date,s.duration);
-      const occupied=exclude
-        ? await db.prepare('SELECT time FROM bf_slots WHERE date=? AND owner_id<>? ORDER BY time').bind(date,exclude).all()
-        : await occupiedSlots(db,date);
-      const blocked=new Set((occupied.results||[]).map(x=>String(x.time).slice(0,5)));
-      const rb=await remoteBusy(env,date);
-      const free=times.filter(t=>slotTimes(t,s.duration).every(x=>minutes(x)<1440&&!blocked.has(x)&&!rb.has(x)));
-      return json(200,{date,service:s.id,times:free});
+  if (p === '/api/appt/fix' && req.method === 'POST') { // solo el dueño: corrige un turno ya marcado como hecho (servicio, barbero y datos del cliente)
+    if (me.role !== 'owner') throw err(403, 'Solo el dueño puede corregir un turno hecho');
+    const a = await db.prepare("SELECT * FROM bp_appts WHERE id=? AND status='done' AND kind IN('turno','fila')").bind(String(B.id || '')).first();
+    if (!a) throw err(404, 'Turno hecho no encontrado');
+    const cur = await db.prepare('SELECT * FROM bp_clients WHERE id=?').bind(a.client_id).first(), ch = [];
+    let sid = a.staff_id, sv = { id: a.service_id, name: a.service_name, price: a.price, duration: a.duration }, exs = a.extras, amt = a.amount;
+    const hasAmt = B.amount !== '' && B.amount != null && Number.isFinite(+B.amount) && +B.amount >= 0;
+    if (B.staff && B.staff !== a.staff_id) {
+      if (a.ext_src === SYNC_SRC) throw err(409, 'Este turno viene de la agenda de Santi: no se puede pasar a otro barbero.');
+      const s = await staffOk(db, B.staff); sid = s.id; ch.push('barbero → ' + s.name);
     }
-
-    if(method==='POST'&&path==='/book'){
-      if(!(await authReserve(db,request,'book_daily',10,'-24 hours'))) return json(429,{error:'Alcanzaste el límite de turnos por día desde esta conexión. Probá de nuevo mañana o comunicate por WhatsApp.'});
-      const {service:serviceId,date,time,name,whatsapp}=body; const s=await service(db,serviceId); const wa=cleanWA(whatsapp); const promotion=await activePromotion(db); const finalPrice=s?promoPrice(s,promotion):0;
-      if(!s||!s.online||!date||!time||!String(name||'').trim()||!isValidWA(wa)) return json(400,{error:'Completá todos los datos con un WhatsApp argentino válido'});
-      if(!validDate(date)) return json(400,{error:'Solo se pueden reservar hoy, mañana o pasado mañana'});
-      const id=uid('a'); const nid=uid('n'); const cid=uid('c'); const old=await clientByWA(db,wa); const clientId=old?.id||cid;
-      const stm=[];
-      if(!old) stm.push(db.prepare('INSERT INTO bf_clients(id,name,whatsapp) VALUES(?,?,?)').bind(clientId,String(name).trim(),wa));
-      else stm.push(db.prepare('UPDATE bf_clients SET name=? WHERE id=?').bind(String(name).trim(),clientId));
-      await healSlots(db,date);
-      if(!await canReserve(db,date,time,s.duration,null,await remoteBusy(env,date))) return json(409,{error:'Ese horario ya no está disponible'});
-      stm.push(db.prepare(`INSERT INTO bf_appointments(id,client_id,service_id,service_name,price,duration,date,time,status,source) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,clientId,s.id,s.name,finalPrice,s.duration,date,time,'pending','online'));
-      for(const t of slotTimes(time,s.duration)) stm.push(db.prepare('INSERT INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,?)').bind(date,t,id,'appointment'));
-      stm.push(db.prepare('INSERT INTO bf_notifications(id,kind,title,body) VALUES(?,?,?,?)').bind(nid,'booking','Nuevo turno online',`${String(name).trim()} · ${s.name} · ${date} · ${time}`));
-      try { await db.batch(stm); } catch(e) { return json(409,{error:'Ese horario acaba de ser ocupado. Elegí otro.'}); }
-      const gate=await syncBookGate(env,db,id);
-      if(gate.state==='conflict'){ // sin bloqueos: la reserva queda y se avisa a Santi (sobreturno)
-        rbCache.delete(date);
-        await notify(db,'sync','Sobreturno con la barbería',`${String(name).trim()} · ${s.name} · ${date} · ${time}: la barbería ya tenía ese horario ocupado. La reserva quedó confirmada igual.`);
-      }
-      const st=await settings(db); return json(200,{id,service:s.name,price:finalPrice,originalPrice:s.price,promotion:promoApplies(promotion,s.id)?promotion:null,duration:s.duration,date,time,address:st.address,phone:st.phone});
-    }
-
-    if(method==='GET'&&path==='/my-appointments'){
-      if(!(await publicRateAllowed(db,request,'client_appointments',30)))return json(429,{error:'Demasiadas consultas. Esperá unos minutos.'});
-      const u=new URL(request.url),wa=cleanWA(u.searchParams.get('whatsapp')),c=await clientByWA(db,wa); if(!c){const st=await settings(db);return json(200,{appointments:[],address:st.address,phone:st.phone});}
-      const r=await db.prepare(`SELECT a.*,c.name,c.whatsapp FROM bf_appointments a JOIN bf_clients c ON c.id=a.client_id WHERE c.id=? AND a.date>=? AND a.status='pending' ORDER BY a.date,a.time`).bind(c.id,today()).all(); const st=await settings(db);
-      return json(200,{appointments:r.results,address:st.address,phone:st.phone});
-    }
-
-    if(method==='POST'&&path==='/cancel'){
-      if(!(await publicRateAllowed(db,request,'client_cancel',10)))return json(429,{error:'Demasiados intentos. Esperá 15 minutos y probá de nuevo.'});
-      const {id,whatsapp}=body,wa=cleanWA(whatsapp),c=await clientByWA(db,wa); const a=c?await db.prepare(`SELECT a.*,c.whatsapp FROM bf_appointments a JOIN bf_clients c ON c.id=a.client_id WHERE a.id=? AND c.id=?`).bind(id,c.id).first():null;
-      if(!a||a.status!=='pending') return json(404,{error:'Turno no encontrado'});
-      const ap=Date.parse(`${a.date}T${String(a.time).slice(0,5)}:00-03:00`); const hours=(ap-Date.now())/3600000; if(hours<0)return json(400,{error:'El turno ya comenzó o pasó'});
-      const late=hours<1; const result=await cancelAppointment(db,a,{late,source:'customer',reason:late?'Cancelación con menos de 1 hora':'Cancelación del cliente'});
-      if(!result.ok) return json(409,{error:'Ese turno ya había sido modificado.'});
-      return json(200,{ok:true,late,halfPrice:result.half});
-    }
-
-    if(method==='POST'&&path==='/login'){
-      if(!(await authReserve(db,request,'login'))) return json(429,{error:'Demasiados intentos. Esperá 15 minutos y probá de nuevo.'});
-      const st=await settings(db); if(await sha256(body.pin||'')!==st.pin_hash){return json(401,{error:'PIN incorrecto'});} await authSuccess(db,request,'login');
-      const raw=crypto.randomUUID()+crypto.randomUUID(), h=await sha256(raw); await db.prepare(`INSERT INTO bf_sessions(token_hash,expires_at) VALUES(?,datetime('now','+7 days'))`).bind(h).run();
-      return json(200,{ok:true},{'set-cookie':sessionCookie(raw)});
-    }
-
-    if(method==='GET'&&path==='/recover-info'){if(!(await authReserve(db,request,'recover')))return json(429,{error:'Demasiados intentos. Esperá 15 minutos y probá de nuevo.'});const st=await settings(db);return json(200,{question:st.recovery_q});}
-
-    if(method==='POST'&&path==='/recover'){
-      if(!(await authReserve(db,request,'recover'))) return json(429,{error:'Demasiados intentos. Esperá 15 minutos y probá de nuevo.'});
-      const st=await settings(db); if(await sha256(String(body.answer||'').trim().toLowerCase())!==st.recovery_a_hash){return json(401,{error:'Respuesta incorrecta'});}
-      if(!/^\d{4}$/.test(String(body.newPin||'')))return json(400,{error:'El PIN debe tener 4 dígitos'});
-      await db.prepare('UPDATE bf_settings SET pin_hash=? WHERE id=1').bind(await sha256(body.newPin)).run();await authSuccess(db,request,'recover');return json(200,{ok:true});
-    }
-
-    if(method==='GET'&&path==='/client-notifications'){
-      if(!(await publicRateAllowed(db,request,'client_notifications',30)))return json(429,{error:'Demasiadas consultas. Esperá unos minutos.'});
-      const u=new URL(request.url),wa=cleanWA(u.searchParams.get('whatsapp')),c=await clientByWA(db,wa); if(!c)return json(200,{notifications:[]});
-      const r=await db.prepare('SELECT id,kind,title,body,created_at,seen FROM bf_client_notifications WHERE client_id=? ORDER BY created_at DESC LIMIT 50').bind(c.id).all(); return json(200,{notifications:r.results});
-    }
-    if(method==='POST'&&path==='/client-notifications/read'){
-      if(!(await publicRateAllowed(db,request,'client_notifications_read',30)))return json(429,{error:'Demasiadas consultas. Esperá unos minutos.'});
-      const wa=cleanWA(body.whatsapp),c=await clientByWA(db,wa); if(!c)return json(404,{error:'Contacto no encontrado'}); await db.prepare('UPDATE bf_client_notifications SET seen=1 WHERE id=? AND client_id=?').bind(body.id,c.id).run(); return json(200,{ok:true});
-    }
-
-    if(method==='POST'&&path==='/push/subscribe-client'){
-      if(!(await publicRateAllowed(db,request,'push_client',30)))return json(429,{error:'Demasiadas consultas. Esperá unos minutos.'});
-      if(!pushReady(env))return json(503,{error:'Los avisos todavía no están configurados.'});
-      const sub=cleanSub(body.subscription); if(!sub)return json(400,{error:'Suscripción inválida'});
-      const c=await clientByWA(db,cleanWA(body.whatsapp)); if(!c)return json(200,{ok:true,registered:false});
-      await saveSub(db,'client',c.id,sub); return json(200,{ok:true,registered:true});
-    }
-    if(method==='POST'&&path==='/push/unsubscribe'){
-      if(!(await publicRateAllowed(db,request,'push_client',30)))return json(429,{error:'Demasiadas consultas. Esperá unos minutos.'});
-      await db.prepare("DELETE FROM bf_push_subs WHERE role='client' AND endpoint=?").bind(String(body.endpoint||'')).run(); return json(200,{ok:true});
-    }
-
-    if(!(await isAdmin(request,db))) return json(401,{error:'No autorizado'});
-
-    if(method==='GET'&&path==='/admin/sync/estado'){
-      const c=(await db.prepare('SELECT estado,COUNT(*) AS n FROM bf_sync_outbox GROUP BY estado').all()).results||[];
-      const err=(await db.prepare("SELECT appt_id,estado,intentos,ultimo_error FROM bf_sync_outbox WHERE estado<>'ok' ORDER BY rev DESC LIMIT 10").all()).results||[];
-      let barberia=null;
-      if(new URL(request.url).searchParams.get('probar')&&syncOn(env)){ try{ const r=await fetch(syncBase(env)+'/api/sync/ping',{headers:syncHeaders(env),signal:AbortSignal.timeout(SYNC_TIMEOUT_MS)}); barberia={status:r.status,...await r.json().catch(()=>({}))}; }catch(e){ barberia={error:String(e?.message||e)}; } }
-      return json(200,{activo:syncOn(env),claveConfigurada:!!env.SYNC_KEY,urlConfigurada:!!env.SYNC_URL,conteo:Object.fromEntries(c.map(x=>[x.estado,x.n])),pendientesOErrores:err,barberia});
-    }
-    if(method==='POST'&&path==='/admin/sync/resync'){
-      const r=await db.prepare(`INSERT INTO bf_sync_outbox(appt_id,rev) SELECT id,? FROM bf_appointments WHERE date>=? ON CONFLICT(appt_id) DO UPDATE SET rev=MAX(excluded.rev,bf_sync_outbox.rev+1),estado='pendiente',intentos=0,proximo=0,ultimo_error=NULL`).bind(Date.now(),today()).run();
-      return json(200,{ok:true,encolados:Number(r?.meta?.changes||0)});
-    }
-    if(method==='POST'&&path==='/admin/push/subscribe'){
-      if(!pushReady(env))return json(503,{error:'Los avisos todavía no están configurados.'});
-      const sub=cleanSub(body.subscription); if(!sub)return json(400,{error:'Suscripción inválida'});
-      await saveSub(db,'admin','',sub); return json(200,{ok:true});
-    }
-    if(method==='POST'&&path==='/admin/push/unsubscribe'){
-      await db.prepare("DELETE FROM bf_push_subs WHERE role='admin' AND endpoint=?").bind(String(body.endpoint||'')).run(); return json(200,{ok:true});
-    }
-    if(method==='POST'&&path==='/admin/push/test'){
-      if(!pushReady(env))return json(503,{error:'Los avisos todavía no están configurados.'});
-      const sent=await pushToRole(env,'admin','',{title:'Prueba de avisos',body:'Si ves este aviso, las notificaciones funcionan ✅',url:'/gestion/',tag:'test-'+Date.now()},300);
-      return json(200,{ok:true,sent});
-    }
-    if(method==='GET'&&path==='/admin-availability'){
-      const u=new URL(request.url),date=u.searchParams.get('date'),serviceId=u.searchParams.get('service'),exclude=u.searchParams.get('exclude')||null,s=await service(db,serviceId);
-      if(!date||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||!s)return json(400,{error:'Datos inválidos'});
-      const days=dateDiff(date,today()); if(days<0||days>365)return json(400,{error:'La fecha debe estar entre hoy y un año.'});
-      if(u.searchParams.get('libre')){ // carga manual sin bloqueos: todos los horarios del día, ocupados o no
-        let all=startsFromSchedule(await scheduleFor(db,date),date,s.duration); if(!all.length){ for(let m=8*60;m<=22*60;m+=15) all.push(hhmm(m)); }
-        return json(200,{date,service:s.id,times:all,libre:true});
-      }
-      const times=await startsFor(db,date,s.duration),free=[]; const occupied=exclude ? await db.prepare('SELECT time FROM bf_slots WHERE date=? AND owner_id<>?').bind(date,exclude).all() : await occupiedSlots(db,date); const blocked=new Set((occupied.results||[]).map(x=>String(x.time).slice(0,5))); const rb=await remoteBusy(env,date); for(const t of times) if(slotTimes(t,s.duration).every(x=>minutes(x)<1440&&!blocked.has(x)&&!rb.has(x))) free.push(t);
-      return json(200,{date,service:s.id,times:free});
-    }
-
-    if(method==='GET'&&path==='/admin'){
-      const [st,sv,ap,cl,bl,n,promotions]=await Promise.all([
-        settings(db),
-        db.prepare("SELECT id,name,price,duration,online FROM bf_services WHERE id<>'s3' ORDER BY name").all(),
-        db.prepare(`SELECT a.*,c.name,c.whatsapp FROM bf_appointments a JOIN bf_clients c ON c.id=a.client_id WHERE a.date>=? ORDER BY a.date,a.time`).bind(today()).all(),
-        db.prepare('SELECT * FROM bf_clients ORDER BY name').all(),
-        db.prepare('SELECT * FROM bf_blocks WHERE date>=? ORDER BY date,start_time').bind(today()).all(),
-        db.prepare('SELECT * FROM bf_notifications WHERE seen=0 ORDER BY created_at DESC').all(),
-        allPromotions(db)
-      ]);
-      let summaries=[];
-      try{summaries=(await db.prepare("SELECT * FROM bf_daily_summaries ORDER BY date DESC").all()).results||[]}catch(e){console.error('SUMMARY_READ_ERROR',e);}
-      let schedule=DEFAULTS.schedule;try{if(st.schedule_json)schedule=JSON.parse(st.schedule_json)||schedule}catch{} return json(200,{settings:{address:st.address,phone:st.phone,recoveryQ:st.recovery_q},services:sv.results,appointments:ap.results,clients:cl.results,blocks:bl.results,notifications:n.results,summaries,schedule,promotions,today:today()});
-    }
-    if(method==='POST'&&path==='/admin/settings'){const address=String(body.address||'').trim(),phone=String(body.phone||'').trim();if(!address||!phone||address.length>160||phone.length>40)return json(400,{error:'Dirección o teléfono inválido'});await db.prepare('UPDATE bf_settings SET address=?,phone=? WHERE id=1').bind(address,phone).run();return json(200,{ok:true});}
-    if(method==='POST'&&path==='/admin/schedule'){
-      const sc=body.schedule;
-      if(!sc||typeof sc!=='object'||Array.isArray(sc))return json(400,{error:'Horarios inválidos'});
-      const normalized={};
-      for(let k=0;k<7;k++){
-        const arr=sc[k]??sc[String(k)]??[];
-        if(!Array.isArray(arr)||arr.length>2)return json(400,{error:'Horarios inválidos'});
-        const clean=[];
-        for(const pair of arr){
-          if(!Array.isArray(pair)||pair.length!==2) return json(400,{error:'Horarios inválidos'});
-          const a=String(pair[0]||''),b=String(pair[1]||'');
-          if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(a)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(b)||minutes(a)>=minutes(b))return json(400,{error:'Cada intervalo debe tener inicio anterior al final'});
-          clean.push([a,b]);
+    if (B.service && B.service !== a.service_id) {
+      const s = await svcOf(db, B.service, false); sv = { id: s.id, name: s.name, price: s.price, duration: s.duration }; exs = null;
+      amt = hasAmt ? Math.round(+B.amount) : s.price; ch.push('servicio → ' + s.name);
+    } else if (hasAmt && Math.round(+B.amount) !== a.amount) amt = Math.round(+B.amount);
+    if (amt !== a.amount) ch.push('monto ' + money(a.amount) + ' → ' + money(amt));
+    // cliente: si el WhatsApp es de otro contacto, el corte pasa a ese contacto; si no, se corrigen los datos del contacto
+    const nm = String(B.name ?? cur.name).trim().slice(0, 80), wa = String(B.whatsapp ?? cur.whatsapp).replace(/\D/g, ''), bd = B.birthday || null;
+    const mostr = cur.id === 'c_mostrador', touch = !mostr || (nm && wa.length >= 8);
+    if (bd && !isDate(bd)) throw err(400, 'El cumpleaños no es una fecha válida');
+    const pt = a.prod_total || 0, st2 = [];
+    let cid = cur.id;
+    if (touch) {
+      if (!nm) throw err(400, 'Ingresá el nombre');
+      if (wa.length < 8) throw err(400, 'Ingresá un WhatsApp válido');
+      const other = (await db.prepare('SELECT id,name FROM bp_clients WHERE substr(whatsapp,-10)=? AND id!=? ORDER BY visits DESC,rowid').bind(wa.slice(-10), cur.id).all()).results.find(o => sameName(o.name, nm));
+      if (other || mostr) {
+        cid = other ? other.id : await client(db, nm, wa, bd);
+        if (!mostr) st2.push(db.prepare('UPDATE bp_clients SET visits=MAX(visits-1,0),total_spent=MAX(total_spent-?,0) WHERE id=?').bind(a.amount + pt, cur.id));
+        st2.push(db.prepare('UPDATE bp_clients SET visits=visits+1,total_spent=total_spent+?,last_visit=CASE WHEN last_visit IS NULL OR last_visit<? THEN ? ELSE last_visit END WHERE id=?').bind(amt + pt, a.date, a.date, cid));
+        ch.push('cliente → ' + (other ? other.name : nm));
+      } else {
+        if (nm !== cur.name || wa !== cur.whatsapp || (bd && bd !== cur.birthday)) {
+          st2.push(db.prepare('UPDATE bp_clients SET name=?,whatsapp=?,birthday=COALESCE(?,birthday) WHERE id=?').bind(nm, wa, bd, cur.id));
+          ch.push('datos del cliente');
         }
-        clean.sort((x,y)=>minutes(x[0])-minutes(y[0]));
-        for(let i=1;i<clean.length;i++) if(minutes(clean[i][0])<=minutes(clean[i-1][1])) return json(400,{error:'Los intervalos no pueden superponerse ni tocarse'});
-        normalized[k]=clean;
+        if (amt !== a.amount) st2.push(db.prepare('UPDATE bp_clients SET total_spent=MAX(total_spent+?,0) WHERE id=?').bind(amt - a.amount, cur.id));
       }
-      await db.prepare('UPDATE bf_settings SET schedule_json=? WHERE id=1').bind(JSON.stringify(normalized)).run();
-      return json(200,{ok:true});
+    } else if (amt !== a.amount) st2.push(db.prepare('UPDATE bp_clients SET total_spent=MAX(total_spent+?,0) WHERE id=?').bind(amt - a.amount, cur.id));
+    if (!ch.length) return J(200, { ok: true, changed: false });
+    await db.batch([db.prepare('UPDATE bp_appts SET staff_id=?,service_id=?,service_name=?,price=?,duration=?,amount=?,extras=?,client_id=? WHERE id=?').bind(sid, sv.id, sv.name, sv.price, sv.duration, amt, exs, cid, a.id), ...st2]);
+    await audit(db, me, 'Corrigió un turno hecho', `${cur.name} · ${fd(a.date)} ${a.time || ''}: ${ch.join(' · ')}`);
+    return J(200, { ok: true, changed: true });
+  }
+
+  if (p === '/api/appt/del-done' && req.method === 'POST') { // solo el dueño: elimina un turno hecho (p. ej. uno cargado dos veces). Sale de la caja y de las visitas del cliente, y los productos vuelven al stock
+    if (me.role !== 'owner') throw err(403, 'Solo el dueño puede eliminar un turno hecho');
+    const a = await db.prepare("SELECT a.*,c.name cname FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE a.id=? AND a.status='done' AND a.kind IN('turno','fila')").bind(String(B.id || '')).first();
+    if (!a) throw err(404, 'Turno hecho no encontrado (puede que ya lo hayan eliminado)');
+    if (a.ext_src === SYNC_SRC) throw err(409, 'Este turno viene de la agenda de Santi: no se puede eliminar desde acá.');
+    await delApptRow(db, me, a);
+    return J(200, { ok: true });
+  }
+
+  if (p === '/api/sale' && req.method === 'POST') {
+    const sf = me.role === 'owner' && B.staff ? await staffOk(db, B.staff) : { id: me.id, name: me.name }, pay = B.pay === 'transferencia' ? 'transferencia' : 'efectivo';
+    if (!B.force && (await db.prepare("SELECT id FROM bp_appts WHERE kind='venta' AND status='done' AND staff_id=? AND created_at>=datetime('now','-10 seconds')").bind(sf.id).first())) throw Object.assign(err(409, 'Acabás de registrar otra venta hace unos segundos.'), { soft: true });
+    const pl = await planItems(db, B.products, [], true);
+    if (!pl.rows.length) throw err(400, 'Elegí al menos un producto');
+    const id = uid('a'), tot = prodSum(pl.rows), comm = pl.rows.reduce((t, r) => t + Math.round(r.qty * r.price * r.comm_pct / 100), 0);
+    try {
+      await db.batch([db.prepare("INSERT INTO bp_appts(id,client_id,staff_id,service_id,service_name,price,duration,date,time,kind,status,pay,amount,prod_total,prod_comm) VALUES(?,?,?,?,?,0,0,?,?,'venta','done',?,0,?,?)").bind(id, 'c_mostrador', sf.id, 'venta', 'Venta de productos', n.date, hm(n.min), pay, tot, comm), ...itemStmts(db, id, pl.rows)]);
+    } catch (e) { await giveBack(db, pl.rows); throw e; }
+    lowNotify(ctx, env, db, pl.low);
+    // Fidelización: si se indicó un cliente, la venta le suma puntos (la venta sigue guardada como de mostrador: caja y stock no cambian).
+    const lc = B.client ? await db.prepare("SELECT id FROM bp_clients WHERE id=? AND id!='c_mostrador'").bind(String(B.client)).first() : null;
+    if (lc) await loyCredit(LOYH, env, db, ctx, id, lc.id);
+    return J(200, { ok: true, id, total: tot });
+  }
+  if (p === '/api/sale/void' && req.method === 'POST') {
+    const a = await db.prepare("SELECT id,staff_id,date,prod_total FROM bp_appts WHERE id=? AND kind='venta' AND status='done'").bind(String(B.id || '')).first();
+    if (!a || (me.role !== 'owner' && a.staff_id !== me.id)) throw err(404, 'Venta no encontrada');
+    if (me.role !== 'owner' && a.date !== n.date) throw err(403, 'Solo se puede anular una venta del día');
+    await db.prepare("UPDATE bp_appts SET status='cancelled' WHERE id=?").bind(a.id).run();
+    await releaseDead(db);
+    await audit(db, me, 'Venta anulada', money(a.prod_total));
+    return J(200, { ok: true });
+  }
+  if (p === '/api/pin/change' && req.method === 'POST') {
+    const cf = await cfg(db), mx = +cf.pin_max || 5, win = (+cf.pin_lock || 15) * MIN, k = 'login|' + me.id, np = String(B.pin || '');
+    await lockCheck(db, k, mx, win);
+    const s = await db.prepare('SELECT pin_hash FROM bp_staff WHERE id=?').bind(me.id).first();
+    if (s.pin_hash !== await hash(String(B.current || ''))) { await lockHit(db, k, win); throw err(401, 'El PIN actual no es correcto'); }
+    pinRule(np);
+    const tk = (req.headers.get('cookie') || '').match(/bp_s=([\w-]+)/)?.[1];
+    await db.batch([db.prepare('UPDATE bp_staff SET pin_hash=? WHERE id=?').bind(await hash(np), me.id), db.prepare('DELETE FROM bp_sessions WHERE staff_id=? AND token!=?').bind(me.id, tk)]);
+    await lockClear(db, k);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/agenda') {
+    const d = u.searchParams.get('date') || n.date; if (!isDate(d)) throw err(400, 'Fecha inválida');
+    const sid = me.role === 'owner' ? (u.searchParams.get('staff') || 'all') : me.id, one = sid !== 'all';
+    const W = `FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id JOIN bp_staff s ON s.id=a.staff_id WHERE a.kind='turno' AND a.date=? AND a.status!='cancelled' ${one ? 'AND a.staff_id=?' : ''}`, WF = `FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id LEFT JOIN bp_staff s ON s.id=a.staff_id WHERE a.kind='fila' AND a.date=? AND a.status!='cancelled' ${one ? "AND (a.staff_id=? OR a.staff_id='')" : ''}`, wa = one ? [d, sid] : [d];
+    const r = await db.batch([...closeOldRead(db),
+      db.prepare(`SELECT a.id,a.kind,a.date,a.time,a.duration,a.staff_id,a.service_id,a.service_name,a.price,a.amount,a.status,a.created_at,a.extras,c.id client_id,c.notes,(SELECT COALESCE(SUM(f.amount),0) FROM bp_fees f WHERE f.client_id=c.id AND f.paid=0) debt,c.name cname,c.whatsapp,c.birthday,c.visits,s.name sname ${W} ORDER BY a.time,a.created_at`).bind(...wa),
+      db.prepare(`SELECT ${ITEM_COLS} FROM bp_items i WHERE i.appt_id IN (SELECT a.id ${W}) ORDER BY i.rowid`).bind(...wa),
+      db.prepare(`SELECT b.*,s.name sname FROM bp_blocks b LEFT JOIN bp_staff s ON s.id=b.staff_id WHERE b.d2>=? ${one ? 'AND (b.staff_id IS NULL OR b.staff_id=?)' : ''} ORDER BY b.d1,b.t1`).bind(...(one ? [n.date, sid] : [n.date])),
+      db.prepare(`SELECT a.id,a.kind,a.date,a.time,a.duration,a.staff_id,a.service_id,a.service_name,a.price,a.amount,a.status,a.created_at,a.extras,c.id client_id,c.notes,(SELECT COALESCE(SUM(f.amount),0) FROM bp_fees f WHERE f.client_id=c.id AND f.paid=0) debt,c.name cname,c.whatsapp,c.birthday,c.visits,s.name sname ${WF} ORDER BY a.created_at`).bind(...wa),
+      db.prepare(`SELECT ${ITEM_COLS} FROM bp_items i WHERE i.appt_id IN (SELECT a.id ${WF}) ORDER BY i.rowid`).bind(...wa)]);
+    const appts = r[3].results; appts.forEach(a => { a.cumple = !!a.birthday && a.birthday.slice(5) === d.slice(5); });
+    attachRows(appts, r[4].results);
+    const fila = r[6].results; fila.forEach(a => { a.cumple = !!a.birthday && a.birthday.slice(5) === d.slice(5); }); attachRows(fila, r[7].results);
+    return J(200, { date: d, today: n.date, appts, fila, blocks: r[5].results });
+  }
+  if (p === '/api/appt/create' && req.method === 'POST') {
+    const sf = me.role === 'owner' ? await staffOk(db, B.staff) : { id: me.id, name: me.name }, s0 = await svcOf(db, B.service, false), s = await withExtras(db, s0, B.extras, s0.id, true);
+    // Desde el panel se carga libre: cualquier día y hora, sin chequear choques, bloqueos ni horario de atención (la reserva online sigue con sus reglas).
+    if (!isDate(B.date) || !isTime(B.time)) throw err(400, 'Elegí una fecha y una hora válidas');
+    const dup = B.fresh ? null : await dupAppt(db, { wa: B.whatsapp, name: B.name }, "a.kind='turno' AND a.staff_id=? AND a.date=? AND a.time=?", [sf.id, B.date, B.time], 0, "'pending','done'");
+    if (dup) { await audit(db, me, 'Turno repetido (no se duplicó)', `${String(B.name || '').slice(0, 40)} · ${fd(B.date)} ${B.time} · ${sf.name}`).catch(() => {}); return J(200, { ok: true, id: dup.id, dup: true }); }
+    const cid = await client(db, B.name, B.whatsapp, null, { id: B.client_id, fresh: !!B.fresh }), id = uid('a'), pr = B.price !== '' && B.price != null && Number.isFinite(+B.price) && +B.price >= 0 ? Math.round(+B.price) : s.price;
+    const pl = await planItems(db, B.products, []);
+    try { await db.batch([db.prepare("INSERT INTO bp_appts(id,client_id,staff_id,service_id,service_name,price,duration,date,time,kind,extras) VALUES(?,?,?,?,?,?,?,?,?,'turno',?)").bind(id, cid, sf.id, s.id, s.name, pr, s.duration, B.date, B.time, exJson(s)), ...itemStmts(db, id, pl.rows)]); } catch (e) { await giveBack(db, pl.rows); throw e; }
+    await audit(db, me, 'Turno cargado', `${String(B.name || '').slice(0, 40)} · ${fd(B.date)} ${B.time} · ${s.name} · ${sf.name}${B.date < n.date ? ' · ⚠ fecha pasada' : ''}`).catch(() => {});
+    lowNotify(ctx, env, db, pl.low);
+    if (sf.id !== me.id) ctx.waitUntil(notifyStaff(env, db, sf.id, `Te cargaron un turno: ${String(B.name || '').slice(0, 30)} · ${fd(B.date)} ${B.time}`));
+    return J(200, { ok: true, id });
+  }
+  if (p === '/api/queue/add' && req.method === 'POST') { // se anota en la fila general a quien llegó sin turno; el barbero se indica al cerrar el corte
+    const s0 = await svcOf(db, B.service, false), s = await withExtras(db, s0, B.extras, s0.id, true);
+    const dup = B.fresh ? null : await dupAppt(db, { wa: B.whatsapp, name: B.name }, "a.kind='fila' AND a.service_id=? AND a.date=?", [s0.id, n.date], 0) || await dupAppt(db, { wa: B.whatsapp, name: B.name }, "a.kind='fila' AND a.service_id=? AND a.date=?", [s0.id, n.date], 900, "'done'");
+    if (dup) return J(200, { ok: true, id: dup.id, dup: true, position: (await queueInfo(db)).position });
+    const cid = await client(db, B.name, B.whatsapp, null, { id: B.client_id, fresh: !!B.fresh }), id = uid('a'), pr = B.price !== '' && B.price != null && Number.isFinite(+B.price) && +B.price >= 0 ? Math.round(+B.price) : s.price;
+    const pos = (await queueInfo(db)).position, pl = await planItems(db, B.products, []);
+    try { await db.batch([db.prepare("INSERT INTO bp_appts(id,client_id,staff_id,service_id,service_name,price,duration,date,kind,extras) VALUES(?,?,'',?,?,?,?,?,'fila',?)").bind(id, cid, s.id, s.name, pr, s.duration, n.date, exJson(s)), ...itemStmts(db, id, pl.rows)]); } catch (e) { await giveBack(db, pl.rows); throw e; }
+    lowNotify(ctx, env, db, pl.low);
+    return J(200, { ok: true, id, position: pos });
+  }
+  if (p === '/api/appt/move' && req.method === 'POST') {
+    const a = await mine(db, me, B.id);
+    if (a.status !== 'pending') throw err(409, 'Solo se pueden mover o editar turnos pendientes');
+    let sid = a.staff_id, date = a.date, time = a.time, sv = { id: a.service_id, name: a.service_name, price: a.price, duration: a.duration };
+    let exs = a.extras;
+    if ((B.service && B.service !== a.service_id) || Array.isArray(B.extras)) { const s = await svcOf(db, B.service || a.service_id, false), x = await withExtras(db, { id: s.id, name: s.name, price: s.price, duration: s.duration }, Array.isArray(B.extras) ? B.extras : [], s.id, true); sv = { id: x.id, name: x.name, price: x.price, duration: x.duration }; exs = exJson(x); }
+    if (B.price !== '' && B.price != null && Number.isFinite(+B.price) && +B.price >= 0) sv.price = Math.round(+B.price);
+    if (a.kind === 'turno') {
+      if (B.date) date = B.date; if (B.time) time = B.time;
+      if (me.role === 'owner' && B.staff) sid = (await staffOk(db, B.staff)).id;
+      if (!isDate(date) || !isTime(time)) throw err(400, 'Elegí una fecha y una hora válidas');
     }
-    if(method==='POST'&&path==='/admin/pin'){if(!/^\d{4}$/.test(String(body.pin||'')))return json(400,{error:'El PIN debe tener 4 dígitos'});await db.prepare('UPDATE bf_settings SET pin_hash=? WHERE id=1').bind(await sha256(body.pin)).run();return json(200,{ok:true});}
-    if(method==='POST'&&path==='/admin/recovery'){const q=String(body.question||'').trim(),a=String(body.answer||'').trim();if(q.length<3||q.length>160||!a||a.length>120)return json(400,{error:'Completá una pregunta y una respuesta válidas'});await db.prepare('UPDATE bf_settings SET recovery_q=?,recovery_a_hash=? WHERE id=1').bind(q,await sha256(a.toLowerCase())).run();return json(200,{ok:true});}
-    if(method==='POST'&&path==='/admin/promotion'){
-      const id=String(body.id||'').trim(),name=String(body.name||'').trim(),message=String(body.message||'').trim();
-      const type=String(body.type||'percent').trim(),pct=Number(body.discountPercent||0),start=String(body.startsAt||'').trim(),end=String(body.endsAt||'').trim();
-      const ids=Array.isArray(body.serviceIds)?[...new Set(body.serviceIds.map(String))]:[];
-      if(!name||name.length>120||message.length>300||!['percent','2x1'].includes(type)||!ids.length||!start||!end)return json(400,{error:'Completá nombre, servicios, tipo y vigencia de la promoción'});
-      if(type==='percent'&&(!Number.isInteger(pct)||pct<1||pct>100))return json(400,{error:'El descuento debe ser un entero entre 1 y 100'});
-      if(type==='2x1'&&pct!==0)return json(400,{error:'La promoción 2x1 no usa porcentaje de descuento'});
-      const a=promoTimestamp(start),b=promoTimestamp(end); if(!Number.isFinite(a)||!Number.isFinite(b)||a>=b)return json(400,{error:'La fecha de inicio debe ser anterior al fin'});
-      const validServices=(await db.prepare(`SELECT id FROM bf_services WHERE id IN (${ids.map(()=>'?').join(',')})`).bind(...ids).all()).results||[];
-      if(validServices.length!==ids.length)return json(400,{error:'Uno o más servicios no existen'});
-      const cleanIds=validServices.map(x=>x.id),enabled=body.enabled===false?0:1,promoId=id||uid('p');
-      if(id){const existing=await db.prepare('SELECT id FROM bf_promotions WHERE id=?').bind(id).first();if(!existing)return json(404,{error:'Promoción no encontrada'});await db.prepare('UPDATE bf_promotions SET name=?,message=?,type=?,discount_percent=?,service_ids=?,starts_at=?,ends_at=?,enabled=? WHERE id=?').bind(name,message,type,type==='percent'?pct:0,JSON.stringify(cleanIds),start,end,enabled,id).run();}
-      else await db.prepare('INSERT INTO bf_promotions(id,name,message,type,discount_percent,service_ids,starts_at,ends_at,enabled) VALUES(?,?,?,?,?,?,?,?,?)').bind(promoId,name,message,type,type==='percent'?pct:0,JSON.stringify(cleanIds),start,end,enabled).run();
-      return json(200,{ok:true,id:promoId});
+    const moved = a.kind === 'turno' && (date !== a.date || time !== a.time || sid !== a.staff_id);
+    if (moved && a.ext_src === SYNC_SRC) {
+      if (sid !== a.staff_id) throw err(409, 'Este turno viene de la agenda de Santi: no se puede pasar a otro barbero.');
+      await guardSanti(env, a, 'move', { date, time, duration: sv.duration });
     }
-    if(method==='POST'&&path==='/admin/promotion/toggle'){
-      const id=String(body.id||'').trim();if(!id)return json(400,{error:'Promoción inválida'});const p=await db.prepare('SELECT enabled FROM bf_promotions WHERE id=?').bind(id).first();if(!p)return json(404,{error:'Promoción no encontrada'});await db.prepare('UPDATE bf_promotions SET enabled=? WHERE id=?').bind(Number(p.enabled)?0:1,id).run();return json(200,{ok:true,enabled:!Number(p.enabled)});
+    let pl = null;
+    if (Array.isArray(B.products)) pl = await planItems(db, B.products, (await db.prepare('SELECT * FROM bp_items WHERE appt_id=?').bind(a.id).all()).results);
+    await db.prepare('UPDATE bp_appts SET staff_id=?,service_id=?,service_name=?,price=?,duration=?,date=?,time=?,extras=?,reminded=0 WHERE id=?').bind(sid, sv.id, sv.name, sv.price, sv.duration, date, time, exs, a.id).run();
+    if (pl) { await db.batch([db.prepare('DELETE FROM bp_items WHERE appt_id=?').bind(a.id), ...itemStmts(db, a.id, pl.rows)]); lowNotify(ctx, env, db, pl.low); }
+    if (moved) {
+      const c = await db.prepare('SELECT whatsapp FROM bp_clients WHERE id=?').bind(a.client_id).first();
+      ctx.waitUntil(notifyClient(env, db, c?.whatsapp, 'Tu turno cambió', `Tu turno pasó al ${fd(date)} a las ${time}.`));
+      if (sid !== a.staff_id) ctx.waitUntil(notifyStaff(env, db, sid, `Te asignaron un turno: ${fd(date)} ${time}`));
     }
-    if(method==='POST'&&path==='/admin/promotion/delete'){
-      const id=String(body.id||'').trim();if(!id)return json(400,{error:'Promoción inválida'});await db.prepare('DELETE FROM bf_promotions WHERE id=?').bind(id).run();return json(200,{ok:true});
-    }
-    if(method==='POST'&&path==='/admin/service'){
-      const name=String(body.name||'').trim(),price=Number(body.price),duration=Number(body.duration);
-      if(!name||name.length>80||!Number.isFinite(price)||price<0||!Number.isInteger(price)||!Number.isFinite(duration)||duration<1||duration>480||!Number.isInteger(duration))return json(400,{error:'Datos del servicio inválidos'});
-      if(body.id){const existing=await service(db,body.id);if(!existing)return json(404,{error:'Servicio no encontrado'});await db.prepare('UPDATE bf_services SET name=?,price=?,duration=?,online=? WHERE id=?').bind(name,price,duration,body.online?1:0,body.id).run();}
-      else await db.prepare('INSERT INTO bf_services(id,name,price,duration,online) VALUES(?,?,?,?,?)').bind(uid('s'),name,price,duration,body.online===false?0:1).run();
-      return json(200,{ok:true});
-    }
-    if(method==='POST'&&path==='/admin/client'){
-      const id=String(body.id||'').trim(),name=String(body.name||'').trim(),wa=cleanWA(body.whatsapp);
-      if(!id||!name||name.length>120||!isValidWA(wa))return json(400,{error:'Nombre o WhatsApp inválido'});
-      const c=await db.prepare('SELECT id FROM bf_clients WHERE id=?').bind(id).first(); if(!c)return json(404,{error:'Contacto no encontrado'});
-      const dup=await db.prepare('SELECT id FROM bf_clients WHERE whatsapp=? AND id<>?').bind(wa,id).first(); if(dup)return json(409,{error:'Ese WhatsApp ya pertenece a otro contacto'});
-      await db.prepare('UPDATE bf_clients SET name=?,whatsapp=? WHERE id=?').bind(name,wa,id).run();
-      return json(200,{ok:true});
-    }
-    if(method==='POST'&&path==='/admin/appointment'){
-      const {id,clientId,date,time,serviceId,status='pending',notes=''}=body; const sv=await service(db,serviceId); if(!sv)return json(400,{error:'Servicio inválido'});
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))||!/^\d{2}:\d{2}$/.test(String(time||''))||!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time||'')))return json(400,{error:'Fecha u hora inválida'});
-      if(status!=='pending')return json(400,{error:'Los estados se cambian desde sus acciones correspondientes'});
-      if(dateDiff(date,today())<0||dateDiff(date,today())>365)return json(400,{error:'La fecha debe estar entre hoy y un año.'});
-      if(id){
-        const old=await db.prepare('SELECT * FROM bf_appointments WHERE id=?').bind(id).first(); if(!old)return json(404,{error:'Turno no encontrado'});
-        if(old.status!=='pending')return json(400,{error:'Solo se pueden editar turnos pendientes'});
-        // Sin bloqueos: Santi puede cargar o mover un turno a cualquier horario, aunque ya haya otro (sobreturno).
-        const stm=[db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(id),db.prepare(`UPDATE bf_appointments SET date=?,time=?,service_id=?,service_name=?,price=?,duration=?,status='pending',notes=? WHERE id=?`).bind(date,time,sv.id,sv.name,sv.price,sv.duration,notes,id)];
-        for(const t of slotTimes(time,sv.duration))stm.push(db.prepare('INSERT OR IGNORE INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,?)').bind(date,t,id,'appointment'));
-        try{await db.batch(stm)}catch(e){return json(500,{error:'No se pudo guardar el cambio del turno.'});}
-        await healSlots(db,String(old.date).slice(0,10)); await healSlots(db,date);
-        return json(200,{ok:true});
+    return J(200, { ok: true, moved });
+  }
+  if (p === '/api/block' && req.method === 'POST') {
+    const d1 = B.from, d2 = B.to || B.from, t1 = B.t1 || null, t2 = B.t2 || null, all = me.role === 'owner' && (!B.staff || B.staff === 'all');
+    const sid = all ? null : me.role === 'owner' ? (await staffOk(db, B.staff)).id : me.id;
+    if (!isDate(d1) || !isDate(d2) || d2 < d1 || d1 < n.date) throw err(400, 'Elegí fechas desde hoy (el "hasta" no puede ser anterior al "desde")');
+    if ((t1 || t2) && (!isTime(t1) || !isTime(t2) || t1 >= t2)) throw err(400, 'Revisá las horas: la de fin tiene que ser posterior a la de inicio');
+    await db.prepare('INSERT INTO bp_blocks(id,staff_id,d1,d2,t1,t2,note) VALUES(?,?,?,?,?,?,?)').bind(uid('b'), sid, d1, d2, t1, t2, String(B.note || '').trim().slice(0, 80)).run();
+    const rows = (await db.prepare(`SELECT a.id,a.date,a.time,a.duration,a.staff_id,a.service_id,a.service_name,a.price,a.kind,a.status,c.name cname,c.whatsapp,s.name sname FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id JOIN bp_staff s ON s.id=a.staff_id WHERE a.kind='turno' AND a.status='pending' AND a.date BETWEEN ? AND ? ${sid ? 'AND a.staff_id=?' : ''} ORDER BY a.date,a.time`).bind(...(sid ? [d1, d2, sid] : [d1, d2])).all()).results;
+    return J(200, { ok: true, affected: rows.filter(a => !t1 || (tm(a.time) < tm(t2) && tm(t1) < tm(a.time) + a.duration)) });
+  }
+  if (p === '/api/block/del' && req.method === 'POST') {
+    const b = await db.prepare('SELECT staff_id FROM bp_blocks WHERE id=?').bind(B.id).first();
+    if (!b || (me.role !== 'owner' && b.staff_id !== me.id)) throw err(404, 'Bloqueo no encontrado');
+    await db.prepare('DELETE FROM bp_blocks WHERE id=?').bind(B.id).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/notifs') {
+    const cnt = db.prepare('SELECT COUNT(*) n FROM bp_notif WHERE staff_id=? AND seen=0').bind(me.id);
+    if (u.searchParams.get('count')) return J(200, { unread: (await cnt.first()).n });
+    const [a, b] = await db.batch([db.prepare('SELECT id,kind,body,seen,created_at FROM bp_notif WHERE staff_id=? AND kind!=? ORDER BY rowid DESC LIMIT 50').bind(me.id, 'reminder'), cnt]);
+    return J(200, { items: a.results, unread: b.results[0].n });
+  }
+  if (p === '/api/notifs/read' && req.method === 'POST') {
+    if (B.all) await db.prepare('UPDATE bp_notif SET seen=1 WHERE staff_id=?').bind(me.id).run();
+    else await db.prepare('UPDATE bp_notif SET seen=1 WHERE id=? AND staff_id=?').bind(String(B.id || ''), me.id).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/fees/paid' && req.method === 'POST') {
+    const pay = B.pay === 'transferencia' ? 'transferencia' : 'efectivo', tot = (await db.prepare('SELECT COALESCE(SUM(amount),0) t FROM bp_fees WHERE client_id=? AND paid=0').bind(String(B.client || '')).first()).t;
+    await db.prepare('UPDATE bp_fees SET paid=1,paid_date=?,pay=? WHERE client_id=? AND paid=0').bind(n.date, pay, String(B.client || '')).run();
+    if (tot) await audit(db, me, 'Cobro de cancelación', `${money(tot)} · ${pay}`);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/client/find' && req.method === 'POST') { // sugerencias al cargar un turno: no entrega la lista completa, solo coincidencias (el dueño ya la recibe en /boot)
+    const q = String(B.q || '').trim().toLowerCase().replace(/[%_\\]/g, '').slice(0, 40), d = q.replace(/\D/g, '');
+    if (q.length < 3) return J(200, { clients: [] });
+    const rows = (await db.prepare("SELECT id,name,whatsapp FROM bp_clients WHERE id!='c_mostrador' AND (lower(name) LIKE ?1 OR (length(?2)>2 AND whatsapp LIKE ?3)) ORDER BY last_visit IS NULL,last_visit DESC LIMIT 4").bind('%' + q + '%', d, '%' + d + '%').all()).results;
+    return J(200, { clients: rows });
+  }
+  if (p === '/api/client/note' && req.method === 'POST') {
+    if (!(await db.prepare('SELECT id FROM bp_clients WHERE id=?').bind(B.id).first())) throw err(404, 'Cliente no encontrado');
+    await db.prepare('UPDATE bp_clients SET notes=? WHERE id=?').bind(String(B.notes || '').trim().slice(0, 300), B.id).run();
+    return J(200, { ok: true });
+  }
+  if (me.role !== 'owner') throw err(403, 'Solo el dueño puede ver esto');
+  if (p === '/api/admin') return J(200, await adminSafe(req, db, st, n));
+  if (p === '/api/admin/sync/retry' && req.method === 'POST') { // vuelve a mandar a Santi un turno que no pudo cargarse
+    const r = await db.prepare("SELECT a.status FROM bp_sync_out o LEFT JOIN bp_appts a ON a.id=o.appt_id WHERE o.appt_id=? AND o.estado='error'").bind(String(B.id || '')).first();
+    if (!r) throw err(404, 'Ese aviso ya no existe');
+    if (r.status !== 'pending') throw err(409, 'Ese turno ya no está pendiente, no se puede reenviar. Descartá el aviso.');
+    await db.prepare("UPDATE bp_sync_out SET estado='pendiente',intentos=0,proximo=0,ultimo_error=NULL WHERE appt_id=?").bind(String(B.id)).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/sync/discard' && req.method === 'POST') {
+    await db.prepare("UPDATE bp_sync_out SET estado='descartado' WHERE appt_id=? AND estado='error'").bind(String(B.id || '')).run();
+    await audit(db, me, 'Descartó un aviso de envío a Santi', String(B.id || '').slice(0, 40));
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/clients/dups') return J(200, { groups: await dupGroups(db) });
+  if (p === '/api/admin/client/merge' && req.method === 'POST') { // junta dos fichas del mismo cliente (mismo WhatsApp escrito distinto) en una sola
+    const keep = String(B.keep || ''), drop = String(B.drop || '');
+    if (!keep || keep === drop) throw err(400, 'Elegí dos fichas distintas');
+    const k = await db.prepare('SELECT * FROM bp_clients WHERE id=?').bind(keep).first(), d0 = await db.prepare('SELECT * FROM bp_clients WHERE id=?').bind(drop).first();
+    if (!k || !d0) throw err(404, 'No se encontró la ficha (puede que ya la hayan unificado)');
+    if (k.whatsapp.slice(-10) !== d0.whatsapp.slice(-10)) throw err(409, 'Solo se pueden unificar fichas con el mismo WhatsApp.');
+    const clash = (await db.prepare("SELECT a.*,c.name cname FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE a.client_id=? AND a.kind='turno' AND a.status IN('pending','done') AND a.ext_src IS NULL AND EXISTS (SELECT 1 FROM bp_appts b WHERE b.client_id=? AND b.kind='turno' AND b.status IN('pending','done') AND b.ext_src IS NULL AND b.staff_id=a.staff_id AND b.date=a.date AND b.time=a.time)").bind(d0.id, k.id).all()).results;
+    for (const a of clash) await delApptRow(db, me, a); // turnos repetidos entre las dos fichas: queda el de la ficha principal
+    const d = await db.prepare('SELECT * FROM bp_clients WHERE id=?').bind(d0.id).first();
+    await db.batch([
+      db.prepare('UPDATE bp_appts SET client_id=? WHERE client_id=?').bind(k.id, d.id),
+      db.prepare('UPDATE bp_fees SET client_id=? WHERE client_id=?').bind(k.id, d.id),
+      db.prepare('UPDATE bp_clients SET visits=visits+?,no_shows=no_shows+?,total_spent=total_spent+?,last_visit=CASE WHEN ? IS NOT NULL AND (last_visit IS NULL OR ?>last_visit) THEN ? ELSE last_visit END,birthday=COALESCE(birthday,?),notes=COALESCE(notes,?) WHERE id=?').bind(d.visits || 0, d.no_shows || 0, d.total_spent || 0, d.last_visit, d.last_visit, d.last_visit, d.birthday, d.notes, k.id),
+      db.prepare('DELETE FROM bp_clients WHERE id=?').bind(d.id)]);
+    await audit(db, me, 'Unificó clientes', `${d.name} (${d.whatsapp}) → ${k.name} (${k.whatsapp})`);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/restore' && req.method === 'POST') { // carga una copia de seguridad: 'merge' = recupera lo que falta (no pisa nada); 'replace' = deja los datos como estaban en la copia
+    const d = B.data, mode = B.mode === 'replace' ? 'replace' : 'merge';
+    if (!d || d.app !== 'barberflowbr' || !d.tablas || typeof d.tablas !== 'object') throw err(400, 'Ese archivo no es una copia de esta app');
+    const SKIP = new Set(['bp_staff', 'bp_sync_out', 'bp_tomb', 'bp_audit', 'bp_sessions', 'bp_limits', 'bp_subs']); // equipo y PINs, cola de Santi, registro y sesiones no se tocan
+    const real = (await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND substr(name,1,3)='bp_'").all()).results.map(x => x.name);
+    const trg = (await db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND tbl_name='bp_appts'").all()).results;
+    const stm = [], per = {}; let rows = 0;
+    for (const t of Object.keys(d.tablas)) {
+      const list = d.tablas[t];
+      if (SKIP.has(t) || !real.includes(t) || !Array.isArray(list) || (t === 'bp_images' && !d.completa)) continue;
+      const cols = (await db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all()).results.map(x => x.name);
+      if (mode === 'replace') stm.push(db.prepare(t === 'bp_settings' ? "DELETE FROM bp_settings WHERE substr(k,1,4)<>'sec_' AND k<>'last_backup'" : `DELETE FROM ${t}`));
+      for (const r of list) {
+        if (!r || typeof r !== 'object') continue;
+        if (t === 'bp_settings' && (/^sec_/.test(r.k) || r.k === 'last_backup')) continue;
+        const ks = Object.keys(r).filter(k => cols.includes(k)); if (!ks.length) continue;
+        stm.push(db.prepare(`INSERT OR ${mode === 'replace' ? 'REPLACE' : 'IGNORE'} INTO ${t}(${ks.join(',')}) VALUES(${ks.map(() => '?').join(',')})`).bind(...ks.map(k => r[k] !== null && typeof r[k] === 'object' ? JSON.stringify(r[k]) : r[k])));
+        rows++; per[t] = (per[t] || 0) + 1;
       }
-      if(!clientId)return json(400,{error:'Elegí un contacto'});
-      try{await insertAppointment(db,{id:uid('a'),clientId,s:sv,date,time,status:'pending',source:'manual',notes,force:true});}catch(e){return json(500,{error:'No se pudo crear el turno.'});}
-      return json(200,{ok:true});
     }
-    if(method==='POST'&&path==='/admin/cancel'){
-      const a=await db.prepare('SELECT * FROM bf_appointments WHERE id=?').bind(body.id).first(); if(a&&a.status==='cancelled')return json(200,{ok:true,already:true}); if(!a||a.status!=='pending')return json(400,{error:'Solo se puede cancelar un turno pendiente'});
-      const result=await cancelAppointment(db,a,{source:'admin',reason:String(body.reason||'Cancelación realizada por Santi').trim()});
-      if(!result.ok){ const cur=await db.prepare('SELECT status FROM bf_appointments WHERE id=?').bind(a.id).first(); if(cur&&cur.status==='cancelled')return json(200,{ok:true,already:true}); return json(409,{error:'Ese turno ya había sido modificado por otra acción.'}); } // doble toque: si ya quedó cancelado, es éxito
-      return json(200,{ok:true});
+    if (!rows) throw err(400, 'La copia no tiene datos para restaurar');
+    if (stm.length > 6000) throw err(413, 'La copia es demasiado grande para cargarla de una vez. Probá con "Recuperar lo que falta".');
+    // Los triggers que mandan turnos a Santi se sacan mientras se carga (y se vuelven a crear en la misma operación): restaurar no reenvía nada.
+    await db.batch([...trg.map(x => db.prepare(`DROP TRIGGER IF EXISTS ${x.name}`)), ...stm, ...trg.map(x => db.prepare(x.sql))]);
+    await audit(db, me, 'Restauró una copia de seguridad', `${mode === 'replace' ? 'Reemplazo total' : 'Recuperó lo que faltaba'} · ${rows} filas · copia del ${String(d.fecha || '').slice(0, 10)}`);
+    return J(200, { ok: true, rows, per });
+  }
+  if (p === '/api/admin/backup') { // copia de seguridad completa para guardar fuera de Cloudflare (sin PINs ni sesiones)
+    const full = u.searchParams.get('full') === '1', skip = ['bp_sessions', 'bp_limits', 'bp_subs', ...(full ? [] : ['bp_images'])];
+    const tables = (await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND substr(name,1,3)='bp_' ORDER BY name").all()).results.map(x => x.name).filter(t => !skip.includes(t)), out = { app: 'barberflowbr', fecha: new Date().toISOString(), completa: full, tablas: {} };
+    for (const t of tables) { let rows = (await db.prepare(`SELECT * FROM ${t}`).all()).results; if (t === 'bp_staff') rows = rows.map(r => ({ ...r, pin_hash: '(reiniciar)' })); if (t === 'bp_settings') rows = rows.filter(r => !/^sec_/.test(r.k)); out.tablas[t] = rows; }
+    await db.prepare("INSERT OR REPLACE INTO bp_settings(k,v) VALUES('last_backup',?)").bind(out.fecha).run();
+    await audit(db, me, 'Descargó una copia de seguridad', `${tables.length} tablas`);
+    return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="copia-barberia-${n.date}.json"`, 'cache-control': 'no-store' } });
+  }
+  if (p === '/api/admin/client/appts') { // historial de turnos de un cliente: día, hora, servicio, quién cortó y estado
+    const cid = String(u.searchParams.get('id') || '');
+    if (!(await db.prepare('SELECT id FROM bp_clients WHERE id=?').bind(cid).first())) throw err(404, 'Cliente no encontrado');
+    const rows = (await db.prepare("SELECT a.id,a.kind,a.date,a.time,a.service_name,a.status,a.amount,a.price,a.prod_total,a.ext_src,a.staff_id,s.name sname FROM bp_appts a LEFT JOIN bp_staff s ON s.id=a.staff_id WHERE a.client_id=? AND a.kind IN('turno','fila') ORDER BY a.date DESC,a.time DESC,a.created_at DESC LIMIT 200").bind(cid).all()).results;
+    return J(200, { items: rows.map(r => ({ id: r.id, kind: r.kind, date: r.date, time: r.time, service: r.service_name, status: r.status, staff: r.sname || '', amount: (r.status === 'done' ? (r.amount || 0) + (r.prod_total || 0) : r.price || 0), linked: r.ext_src === SYNC_SRC, locked: r.ext_src === SYNC_SRC && !['pending', 'cancelled'].includes(r.status) })) });
+  }
+  if (p === '/api/admin/client/dedupe' && req.method === 'POST') { // deja un solo turno por (barbero, día, hora): conserva el hecho, o el más antiguo
+    const rows = (await db.prepare("SELECT a.*,c.name cname FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE a.client_id=? AND a.kind='turno' AND a.status IN('pending','done') AND a.ext_src IS NULL ORDER BY (a.status='done') DESC,a.created_at ASC,a.id ASC").bind(String(B.id || '')).all()).results, seen = new Set();
+    let removed = 0;
+    for (const a of rows) { const k = a.staff_id + '|' + a.date + '|' + a.time; if (!seen.has(k)) { seen.add(k); continue; }
+      if (await db.prepare('SELECT id FROM bp_fees WHERE appt_id=?').bind(a.id).first()) continue;
+      await delApptRow(db, me, a); removed++; }
+    return J(200, { ok: true, removed });
+  }
+  if (p === '/api/appt/del' && req.method === 'POST') { // solo el dueño: borra un turno de la ficha del cliente (p. ej. uno cargado dos veces), en cualquier estado
+    const a = await db.prepare("SELECT a.*,c.name cname FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id WHERE a.id=? AND a.kind IN('turno','fila')").bind(String(B.id || '')).first();
+    if (!a) throw err(404, 'Ese turno no existe (puede que ya lo hayan borrado)');
+    const linked = a.ext_src === SYNC_SRC;
+    if (linked && !['pending', 'cancelled'].includes(a.status)) throw err(409, 'Este turno ya figura como ' + (a.status === 'done' ? 'hecho' : 'cerrado') + ' en el sistema de Santi y no se puede deshacer desde acá. Borralo también en su sistema si hace falta.');
+    if (await db.prepare('SELECT id FROM bp_fees WHERE appt_id=?').bind(a.id).first()) throw err(409, 'Tiene una cancelación con cobro asociado, no se puede borrar.');
+    if (linked) { // se deja la marca ANTES de avisar a Santi, así su aviso de vuelta no recrea el turno; si Santi no responde, se saca y no se borra nada
+      await db.prepare('INSERT OR REPLACE INTO bp_tomb(ext_id,t) VALUES(?,?)').bind(a.ext_id, Date.now()).run();
+      if (a.status === 'pending') { try { await guardSanti(env, a, 'remove'); } catch (e) { await db.prepare('DELETE FROM bp_tomb WHERE ext_id=?').bind(a.ext_id).run(); throw e; } }
     }
-    if(method==='POST'&&path==='/admin/no-show'){
-      const a=await db.prepare('SELECT * FROM bf_appointments WHERE id=?').bind(body.id).first(); if(!a||a.date!==today()||a.status!=='pending')return json(400,{error:'Solo se puede marcar como no asistió un turno pendiente de hoy'});
-      const guard=await db.prepare(`UPDATE bf_appointments SET status='no_show',no_show_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`).bind(a.id).run();
-      if(Number(guard?.meta?.changes||0)!==1) return json(409,{error:'Ese turno ya había sido modificado por otra acción.'});
-      await db.batch([db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(a.id),db.prepare('UPDATE bf_clients SET no_shows=no_shows+1 WHERE id=?').bind(a.client_id)]); return json(200,{ok:true});
+    await delApptRow(db, me, a);
+    return J(200, { ok: true, santi: linked });
+  }
+  if (p === '/api/admin/expense' && req.method === 'POST') {
+    const c = String(B.concept || '').trim().slice(0, 80), a = Math.round(+B.amount), d = B.date ? String(B.date) : n.date, pay = B.cash ? 'efectivo' : null;
+    const cat = ['Alquiler', 'Insumos', 'Servicios', 'Publicidad', 'Sueldos', 'Otros'].includes(B.category) ? B.category : 'Otros';
+    if (!c || !(a > 0)) throw err(400, 'Completá concepto y monto');
+    if (!isDate(d) || d > n.date || d < addD(n.date, -400)) throw err(400, 'Elegí una fecha válida (hoy o anterior)');
+    if (B.id) {
+      const old = await db.prepare('SELECT * FROM bp_expenses WHERE id=?').bind(B.id).first();
+      if (!old) throw err(404, 'Gasto no encontrado');
+      await db.prepare('UPDATE bp_expenses SET date=?,concept=?,amount=?,category=?,pay=? WHERE id=?').bind(d, c, a, cat, pay, B.id).run();
+      await audit(db, me, 'Gasto editado', `${old.concept} ${money(old.amount)} (${old.date}) → ${c} ${money(a)} (${d})`);
+      return J(200, { ok: true });
     }
-    if(method==='POST'&&path==='/admin/block'){
-      const {date,start,end,wholeDay,reason}=body;
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))||dateDiff(date,today())<0||dateDiff(date,today())>365)return json(400,{error:'Fecha de bloqueo inválida'});
-      if(!wholeDay){
-        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(start||''))||!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(end||''))||minutes(start)>=minutes(end))return json(400,{error:'Rango de bloqueo inválido'});
-        if(minutes(start)%15!==0||minutes(end)%15!==0)return json(400,{error:'Los bloqueos deben comenzar y terminar en intervalos de 15 minutos'});
-      }
-      let existingBlocks=[];
-      if(wholeDay) existingBlocks=(await db.prepare('SELECT * FROM bf_blocks WHERE date=?').bind(date).all()).results;
-      else existingBlocks=(await db.prepare(`SELECT * FROM bf_blocks WHERE date=? AND (whole_day=1 OR (start_time<? AND end_time>?))`).bind(date,end,start).all()).results;
-      if(existingBlocks.length)return json(409,{error:'Ese bloqueo se superpone con otro bloqueo existente.'});
-      let affected=[];
-      if(wholeDay) affected=(await db.prepare(`SELECT a.*,c.name,c.whatsapp FROM bf_appointments a JOIN bf_clients c ON c.id=a.client_id WHERE a.date=? AND a.status='pending'`).bind(date).all()).results;
-      else affected=(await db.prepare(`SELECT a.*,c.name,c.whatsapp FROM bf_appointments a JOIN bf_clients c ON c.id=a.client_id WHERE a.date=? AND a.status='pending' AND a.time<? AND time(a.time, '+'||a.duration||' minutes')>?`).bind(date,end,start).all()).results;
-      if(affected.length&&!body.confirm)return json(409,{affected});
-      const bid=uid('b'); const bStart=wholeDay?'00:00':start,bEnd=wholeDay?'23:59':end;
-      const stm=[db.prepare('INSERT INTO bf_blocks(id,date,start_time,end_time,whole_day,reason) VALUES(?,?,?,?,?,?)').bind(bid,date,bStart,bEnd,wholeDay?1:0,reason||'')];
-      if(affected.length&&body.cancelAffected){for(const a of affected){stm.push(db.prepare(`UPDATE bf_appointments SET status='cancelled',cancelled_at=CURRENT_TIMESTAMP,cancel_source='block',cancel_reason=? WHERE id=? AND status='pending'`).bind(reason||'Bloqueo de horario',a.id));stm.push(db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(a.id));stm.push(db.prepare('UPDATE bf_clients SET cancellations=cancellations+1 WHERE id=?').bind(a.client_id));stm.push(db.prepare(`INSERT INTO bf_daily_summaries(date,turns,revenue,cancelled) VALUES(?,0,0,1) ON CONFLICT(date) DO UPDATE SET cancelled=cancelled+1`).bind(a.date));stm.push(db.prepare('INSERT INTO bf_client_notifications(id,client_id,kind,title,body) VALUES(?,?,?,?,?)').bind(uid('cn'),a.client_id,'block_cancel','Turno cancelado',`Tu turno del ${a.date} a las ${String(a.time).slice(0,5)} fue cancelado porque el horario fue bloqueado.`));}}
-      const blockSlots=[];if(wholeDay){for(let m=0;m<1440;m+=15)blockSlots.push(hhmm(m));}else{for(let m=minutes(start);m<minutes(end);m+=15)blockSlots.push(hhmm(m));}
-      for(const t of blockSlots)stm.push(db.prepare('INSERT INTO bf_slots(date,time,owner_id,kind) VALUES(?,?,?,?)').bind(date,t,bid,'block'));
-      try{await db.batch(stm);}catch(e){return json(409,{error:'No se pudo aplicar el bloqueo porque se superpone con otro horario.'});}
-      return json(200,{ok:true,affected:affected.length});
+    // Atómico: si ya hay uno igual (mismo día, concepto y monto) no lo inserta, salvo que venga confirmado (force)
+    const r = await db.prepare('INSERT INTO bp_expenses(id,date,concept,amount,category,pay) SELECT ?,?,?,?,?,? WHERE ?=1 OR NOT EXISTS (SELECT 1 FROM bp_expenses WHERE date=? AND LOWER(concept)=LOWER(?) AND amount=?)').bind(uid('e'), d, c, a, cat, pay, B.force ? 1 : 0, d, c, a).run();
+    if (!r.meta.changes) throw Object.assign(err(409, 'Ya hay un gasto igual cargado ese día.'), { soft: true });
+    await audit(db, me, 'Gasto cargado', `${c} ${money(a)} (${cat}, ${d})`);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/expense/del' && req.method === 'POST') {
+    const old = await db.prepare('SELECT * FROM bp_expenses WHERE id=?').bind(String(B.id || '')).first();
+    if (!old) throw err(404, 'Gasto no encontrado');
+    await db.prepare('DELETE FROM bp_expenses WHERE id=?').bind(old.id).run();
+    await audit(db, me, 'Gasto borrado', `${old.concept} ${money(old.amount)} (${old.date})`);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/recurring' && req.method === 'POST') {
+    const c = String(B.concept || '').trim().slice(0, 80), a = Math.round(+B.amount), day = Math.round(+B.day), pay = B.cash ? 'efectivo' : null, act = B.active === false ? 0 : 1;
+    const cat = ['Alquiler', 'Insumos', 'Servicios', 'Publicidad', 'Sueldos', 'Otros'].includes(B.category) ? B.category : 'Otros';
+    if (!c || !(a > 0)) throw err(400, 'Completá concepto y monto');
+    if (!(day >= 1 && day <= 28)) throw err(400, 'El día va de 1 a 28');
+    if (B.id) {
+      if (!(await db.prepare('SELECT id FROM bp_recurring WHERE id=?').bind(B.id).first())) throw err(404, 'Gasto fijo no encontrado');
+      await db.prepare('UPDATE bp_recurring SET concept=?,category=?,amount=?,day=?,pay=?,active=? WHERE id=?').bind(c, cat, a, day, pay, act, B.id).run();
+      await audit(db, me, 'Gasto fijo editado', `${c} ${money(a)} · día ${day}${act ? '' : ' (pausado)'}`);
+    } else {
+      const ym = n.date.slice(0, 7), last = day >= +n.date.slice(8) ? ymAdd(ym, -1) : ym;
+      await db.prepare('INSERT INTO bp_recurring(id,concept,category,amount,day,pay,active,last_month) VALUES(?,?,?,?,?,?,?,?)').bind(uid('rc'), c, cat, a, day, pay, act, last).run();
+      await audit(db, me, 'Gasto fijo creado', `${c} ${money(a)} · día ${day}`);
+      await runRecurring(db, n);
     }
-    if(method==='POST'&&path==='/admin/notifications/read'){await db.prepare('UPDATE bf_notifications SET seen=1 WHERE id=?').bind(body.id).run();return json(200,{ok:true});}
-    if(method==='POST'&&path==='/admin/finish'){
-      const a=await db.prepare('SELECT * FROM bf_appointments WHERE id=?').bind(body.id).first(); if(!a||a.date!==today()||a.status!=='pending')return json(400,{error:'Solo se puede finalizar un turno pendiente de hoy'});
-      const guard=await db.prepare(`UPDATE bf_appointments SET status='done' WHERE id=? AND status='pending'`).bind(a.id).run();
-      if(Number(guard?.meta?.changes||0)!==1) return json(409,{error:'Ese turno ya había sido modificado por otra acción.'});
-      await db.batch([
-        db.prepare('DELETE FROM bf_slots WHERE owner_id=?').bind(a.id),
-        db.prepare('UPDATE bf_clients SET visits=visits+1,total_spent=total_spent+?,last_visit=? WHERE id=?').bind(a.price,today(),a.client_id),
-        db.prepare(`INSERT INTO bf_daily_summaries(date,turns,revenue,cancelled) VALUES(?,?,?,0) ON CONFLICT(date) DO UPDATE SET turns=turns+1,revenue=revenue+excluded.revenue`).bind(today(),1,a.price)
-      ]); return json(200,{ok:true});
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/recurring/del' && req.method === 'POST') {
+    const old = await db.prepare('SELECT * FROM bp_recurring WHERE id=?').bind(String(B.id || '')).first();
+    if (!old) throw err(404, 'Gasto fijo no encontrado');
+    await db.prepare('DELETE FROM bp_recurring WHERE id=?').bind(old.id).run();
+    await audit(db, me, 'Gasto fijo borrado', `${old.concept} ${money(old.amount)}`);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/cash/day' && req.method === 'POST') return J(200, await cashDay(db, cashDate(B, n))); // para el selector de día del cierre de caja
+  if (p === '/api/admin/cash' && req.method === 'POST') { // cierra la caja de hoy o de un día anterior (B.date)
+    const counted = Math.round(+B.counted);
+    if (!(counted >= 0) || B.counted === '' || B.counted == null) throw err(400, 'Ingresá cuánto hay en la caja');
+    const day = cashDate(B, n), exp = (await cashDay(db, day)).expected;
+    await db.prepare('INSERT OR REPLACE INTO bp_cash(date,expected,counted,diff,staff_id,staff_name) VALUES(?,?,?,?,?,?)').bind(day, exp, counted, counted - exp, me.id, me.name).run();
+    await audit(db, me, 'Cierre de caja', `${day !== n.date ? fd(day) + ' · ' : ''}Esperado ${money(exp)} · contado ${money(counted)} · diferencia ${money(counted - exp)}`);
+    return J(200, { ok: true, expected: exp, diff: counted - exp, date: day });
+  }
+  if (p === '/api/admin/history') {
+    const cur = n.date.slice(0, 7), first = ymAdd(cur, -11) + '-01', pct = +st.commission;
+    const sta = (await db.prepare('SELECT id,name,role,comm FROM bp_staff').all()).results, by = Object.fromEntries(sta.map(x => [x.id, x]));
+    const M = Object.fromEntries(Array.from({ length: 12 }, (_, i) => ymAdd(cur, -i)).map(m => [m, { m, income: 0, commissions: 0, expenses: 0, n: 0, staff: [] }]));
+    for (const r of (await db.prepare("SELECT substr(date,1,7) m,staff_id,COALESCE(SUM(amount),0) sv,COALESCE(SUM(prod_total),0) p,COALESCE(SUM(prod_comm),0) pc,COUNT(CASE WHEN kind!='venta' THEN 1 END) n FROM bp_appts WHERE status='done' AND date>=? GROUP BY 1,2").bind(first).all()).results) {
+      const x = M[r.m], s2 = by[r.staff_id]; if (!x) continue;
+      const cm = s2 && s2.role === 'owner' ? 0 : Math.round(r.sv * ((s2 && s2.comm) ?? pct) / 100) + r.pc;
+      x.income += r.sv + r.p; x.n += r.n; x.commissions += cm;
+      x.staff.push({ id: r.staff_id, name: s2 ? s2.name : 'Mostrador', role: s2 ? s2.role : '', n: r.n, t: r.sv + r.p, s: r.sv, p: r.p, c: cm }); // t = servicios + productos (para el ingreso del local); s = solo servicios, p = productos aparte
     }
-    if(method==='POST'&&path==='/logout'){const raw=cookies(request).bf_session;if(raw)await db.prepare('DELETE FROM bf_sessions WHERE token_hash=?').bind(await sha256(raw)).run();return json(200,{ok:true},{'set-cookie':clearSessionCookie()});}
-    return json(404,{error:'Ruta no encontrada'});
-  }catch(e){ console.error(e); return json(500,{error:'Error interno',diagnostic:'PUBLIC_ROUTE_FAILED'}); }
+    for (const r of (await db.prepare('SELECT substr(paid_date,1,7) m,SUM(amount) t FROM bp_fees WHERE paid=1 AND paid_date>=? GROUP BY 1').bind(first).all()).results) if (M[r.m]) M[r.m].income += r.t;
+    for (const r of (await db.prepare('SELECT substr(date,1,7) m,SUM(amount) t FROM bp_expenses WHERE date>=? GROUP BY 1').bind(first).all()).results) if (M[r.m]) M[r.m].expenses += r.t;
+    return J(200, { months: Object.values(M).map(x => ({ ...x, staff: x.staff.sort((p, q) => q.t - p.t), net: x.income - x.commissions - x.expenses })) });
+  }
+  if (p === '/api/admin/audit') return J(200, { items: (await db.prepare('SELECT at,staff_name,action,detail FROM bp_audit ORDER BY at DESC,rowid DESC LIMIT 100').all()).results });
+  if (p === '/api/admin/export') {
+    const a = u.searchParams.get('from'), b = u.searchParams.get('to');
+    if (!isDate(a) || !isDate(b) || b < a || addD(a, 400) < b) throw err(400, 'Rango de fechas inválido');
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', L = [['Fecha', 'Tipo', 'Concepto', 'Categoría', 'Barbero', 'Medio de pago', 'Importe'].join(';')];
+    const items = {};
+    for (const r of (await db.prepare("SELECT i.appt_id,i.name,i.qty FROM bp_items i JOIN bp_appts a ON a.id=i.appt_id WHERE a.status='done' AND a.date BETWEEN ? AND ?").bind(a, b).all()).results) (items[r.appt_id] ||= []).push(r.qty + ' x ' + r.name);
+    for (const r of (await db.prepare("SELECT a.id,a.date,a.service_name,a.kind,a.pay,a.amount,a.prod_total,s.name staff FROM bp_appts a JOIN bp_staff s ON s.id=a.staff_id WHERE a.status='done' AND a.date BETWEEN ? AND ? ORDER BY a.date,a.rowid").bind(a, b).all()).results) {
+      if (r.amount > 0) L.push([r.date, 'Ingreso', q(r.service_name), 'Servicio', q(r.staff), r.pay || '', r.amount].join(';'));
+      if (r.prod_total > 0) L.push([r.date, 'Ingreso', q((items[r.id] || []).join(', ')), 'Productos', q(r.staff), r.pay || '', r.prod_total].join(';'));
+    }
+    for (const r of (await db.prepare('SELECT f.paid_date d,f.amount,COALESCE(f.pay,\'efectivo\') pay,c.name FROM bp_fees f JOIN bp_clients c ON c.id=f.client_id WHERE f.paid=1 AND f.paid_date BETWEEN ? AND ? ORDER BY f.paid_date').bind(a, b).all()).results) L.push([r.d, 'Ingreso', q('Cancelación de ' + r.name), 'Cancelaciones', '', r.pay, r.amount].join(';'));
+    for (const r of (await db.prepare('SELECT date,concept,category,amount,pay FROM bp_expenses WHERE date BETWEEN ? AND ? ORDER BY date,rowid').bind(a, b).all()).results) L.push([r.date, 'Gasto', q(r.concept), q(r.category || 'Otros'), '', r.pay === 'efectivo' ? 'efectivo' : '', -r.amount].join(';'));
+    return new Response('\ufeff' + L.join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="movimientos-${a}-${b}.csv"`, 'cache-control': 'no-store' } });
+  }
+  if (p === '/api/admin/payout' && req.method === 'POST') {
+    const a = Math.round(+B.amount), s = await staffOk(db, B.staff);
+    if (!(a > 0)) throw err(400, 'Ingresá un monto');
+    await db.prepare('INSERT INTO bp_payouts(id,staff_id,date,amount) VALUES(?,?,?,?)').bind(uid('p'), s.id, n.date, a).run();
+    await audit(db, me, 'Pago a barbero', `${s.name} · ${money(a)}`);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/promo' && req.method === 'POST') {
+    const t = String(B.title || '').trim().slice(0, 60), k = B.kind === '2x1' ? '2x1' : 'pct', c = k === '2x1' ? 0 : Math.round(+B.pct), d = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, sv = (Array.isArray(B.services) ? B.services.filter(x => /^\w+$/.test(x)) : []).join(','), msg = String(B.message || '').trim().slice(0, 140);
+    if (!t || (k === 'pct' && !(c >= 1 && c <= 100)) || !d.test(B.start) || !d.test(B.end) || B.end <= B.start) throw err(400, 'Revisá el nombre, el porcentaje (1 a 100) y las fechas (el fin debe ser posterior al inicio)');
+    if (!sv) throw err(400, 'Elegí al menos un servicio');
+    if (B.id) await db.prepare('UPDATE bp_promos SET title=?,pct=?,service_id=?,start=?,end=?,kind=?,message=? WHERE id=?').bind(t, c, sv, B.start, B.end, k, msg, B.id).run();
+    else await db.prepare('INSERT INTO bp_promos(id,title,pct,service_id,start,end,kind,message) VALUES(?,?,?,?,?,?,?,?)').bind(uid('pm'), t, c, sv, B.start, B.end, k, msg).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/promo/toggle' && req.method === 'POST') { await db.prepare('UPDATE bp_promos SET active=1-active WHERE id=?').bind(B.id).run(); return J(200, { ok: true }); }
+  if (p === '/api/admin/image' && req.method === 'POST') {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(B.data || ''));
+    if (!m) throw err(400, 'La foto tiene que ser JPG, PNG o WebP');
+    if (m[2].length > 700000) throw err(400, 'La foto pesa demasiado (máximo 500 KB)');
+    const id = uid('im'); await db.prepare('INSERT INTO bp_images(id,mime,data) VALUES(?,?,?)').bind(id, m[1], m[2]).run();
+    return J(200, { id });
+  }
+  if (p === '/api/admin/product' && req.method === 'POST') {
+    const nm = String(B.name || '').trim().slice(0, 80), pr = Math.round(+B.price), low = Math.round(+B.low || 0), cp = Math.round(+B.comm_pct || 0), cost = Math.round(+B.cost || 0), desc = String(B.description || '').trim().slice(0, 200), track = B.track === false ? 0 : 1, active = B.active === false ? 0 : 1;
+    if (!nm || !(pr >= 0)) throw err(400, 'Completá el nombre y el precio');
+    if (!(low >= 0 && low <= 999)) throw err(400, 'El aviso de pocas unidades va de 0 a 999');
+    if (!(cp >= 0 && cp <= 100)) throw err(400, 'La comisión va de 0 a 100');
+    if (!(cost >= 0)) throw err(400, 'El costo no puede ser negativo');
+    const cur = B.id ? await db.prepare('SELECT photo,price,cost FROM bp_products WHERE id=?').bind(B.id).first() : null;
+    if (B.id && !cur) throw err(404, 'Producto no encontrado');
+    let photo = cur ? cur.photo : null;
+    if (B.photo !== undefined) { photo = B.photo || null; if (photo && !(await db.prepare('SELECT id FROM bp_images WHERE id=?').bind(photo).first())) throw err(400, 'Foto inválida'); }
+    let id = B.id;
+    if (id) await db.prepare('UPDATE bp_products SET name=?,description=?,price=?,track=?,low=?,comm_pct=?,photo=?,active=?,cost=? WHERE id=?').bind(nm, desc, pr, track, low, cp, photo, active, cost, id).run();
+    if (id && cur && (cur.price !== pr || cur.cost !== cost)) await audit(db, me, 'Producto modificado', `${nm}: precio ${money(cur.price)} → ${money(pr)}, costo ${money(cur.cost)} → ${money(cost)}`);
+    else { id = uid('pr'); await db.prepare('INSERT INTO bp_products(id,name,description,price,stock,track,low,comm_pct,photo,active,cost) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id, nm, desc, pr, Math.max(0, Math.round(+B.stock || 0)), track, low, cp, photo, active, cost).run(); }
+    if (cur && cur.photo && cur.photo !== photo) await db.prepare('DELETE FROM bp_images WHERE id=?').bind(cur.photo).run();
+    return J(200, { ok: true, id });
+  }
+  if (p === '/api/admin/product/stock' && req.method === 'POST') {
+    const q = Math.round(+B.qty);
+    if (!(q >= 0 && q <= 100000) || !['add', 'sub', 'set'].includes(B.op)) throw err(400, 'Ingresá una cantidad válida');
+    if (!(await db.prepare('SELECT id FROM bp_products WHERE id=?').bind(B.id).first())) throw err(404, 'Producto no encontrado');
+    await db.prepare(B.op === 'add' ? 'UPDATE bp_products SET stock=stock+? WHERE id=?' : B.op === 'sub' ? 'UPDATE bp_products SET stock=MAX(stock-?,0) WHERE id=?' : 'UPDATE bp_products SET stock=? WHERE id=?').bind(q, B.id).run();
+    return J(200, { ok: true, stock: (await db.prepare('SELECT stock FROM bp_products WHERE id=?').bind(B.id).first()).stock });
+  }
+  if (p === '/api/admin/product/del' && req.method === 'POST') {
+    const cur = await db.prepare('SELECT photo FROM bp_products WHERE id=?').bind(B.id).first();
+    if (!cur) throw err(404, 'Producto no encontrado');
+    await db.prepare('DELETE FROM bp_products WHERE id=?').bind(B.id).run();
+    if (cur.photo) await db.prepare('DELETE FROM bp_images WHERE id=?').bind(cur.photo).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/service' && req.method === 'POST') {
+    const nm = String(B.name || '').trim().slice(0, 80), pr = Math.round(+B.price), du = Math.round(+B.duration);
+    if (!nm || !(pr >= 0) || !(du >= 5 && du <= 480)) throw err(400, 'Completá nombre, precio y duración (5 a 480 min)');
+    const desc = String(B.description || '').trim().slice(0, 200), online = B.online === false ? 0 : 1, addon = B.addon ? 1 : 0;
+    const cur = B.id ? await db.prepare('SELECT photo FROM bp_services WHERE id=?').bind(B.id).first() : null;
+    if (B.id && !cur) throw err(404, 'Servicio no encontrado');
+    if (addon && (await db.prepare('SELECT COUNT(*) n FROM bp_services WHERE addon=0 AND id!=?').bind(B.id || '').first()).n < 1) throw err(400, 'Tiene que quedar al menos un servicio principal');
+    let at = '';
+    if (addon && Array.isArray(B.addon_to)) { const mains = (await db.prepare('SELECT id FROM bp_services WHERE addon=0').all()).results.map(r => r.id); at = B.addon_to.filter(x => mains.includes(x)).join(','); }
+    let photo = cur ? cur.photo : null;
+    if (B.photo !== undefined) { photo = B.photo || null; if (photo && !(await db.prepare('SELECT id FROM bp_images WHERE id=?').bind(photo).first())) throw err(400, 'Foto inválida'); }
+    if (B.id) await db.prepare('UPDATE bp_services SET name=?,price=?,duration=?,description=?,photo=?,online=?,addon=?,addon_to=? WHERE id=?').bind(nm, pr, du, desc, photo, online, addon, at, B.id).run();
+    else await db.prepare('INSERT INTO bp_services(id,name,price,duration,description,photo,online,addon,addon_to) VALUES(?,?,?,?,?,?,?,?,?)').bind(uid('s'), nm, pr, du, desc, photo, online, addon, at).run();
+    if (cur && cur.photo && cur.photo !== photo) await db.prepare('DELETE FROM bp_images WHERE id=?').bind(cur.photo).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/service/del' && req.method === 'POST') {
+    if ((await db.prepare('SELECT COUNT(*) n FROM bp_services WHERE addon=0 AND id!=?').bind(B.id || '').first()).n < 1) throw err(400, 'Tiene que quedar al menos un servicio principal');
+    const cur = await db.prepare('SELECT photo FROM bp_services WHERE id=?').bind(B.id).first();
+    await db.prepare('DELETE FROM bp_services WHERE id=?').bind(B.id).run();
+    if (cur && cur.photo) await db.prepare('DELETE FROM bp_images WHERE id=?').bind(cur.photo).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/promo/del' && req.method === 'POST') { await db.prepare('DELETE FROM bp_promos WHERE id=?').bind(B.id).run(); return J(200, { ok: true }); }
+  if (p === '/api/admin/settings' && req.method === 'POST') {
+    const c = Math.round(+B.commission), nm = String(B.name || '').trim().slice(0, 60);
+    if (!(c >= 0 && c <= 100) || !nm) throw err(400, 'Revisá el nombre y el porcentaje (0 a 100)');
+    const put = (k, v) => db.prepare('INSERT OR REPLACE INTO bp_settings(k,v) VALUES(?,?)').bind(k, v);
+    if (c !== +st.commission) await audit(db, me, 'Comisión general cambiada', `${st.commission}% → ${c}%`);
+    await db.batch([put('commission', String(c)), put('name', nm), put('address', String(B.address || '').trim().slice(0, 120)), put('phone', String(B.phone || '').trim().slice(0, 30)), put('instagram', String(B.instagram || '').trim().replace(/^@/, '').slice(0, 40))]);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/schedule' && req.method === 'POST') {
+    const sch = {}, T = /^([01]\d|2[0-3]):[0-5]\d$/;
+    for (let d = 0; d < 7; d++) {
+      const r = (B.schedule && B.schedule[d]) || [];
+      if (!Array.isArray(r) || r.length > 3) throw err(400, 'Horarios inválidos');
+      let last = '';
+      for (const x of r) { const [a, b] = Array.isArray(x) ? x : []; if (!T.test(a) || !T.test(b) || a >= b || a < last) throw err(400, `Revisá el ${DN[d]}: cada franja debe terminar después de empezar y no pisarse con la otra`); last = b; }
+      if (r.length) sch[d] = r.map(([a, b]) => [a, b]);
+    }
+    const bd = Math.round(+B.book_days), stp = B.step == null ? 15 : Math.round(+B.step);
+    if (!(bd >= 1 && bd <= 30)) throw err(400, 'Los días para reservar van de 1 a 30');
+    if (![5, 10, 15, 20, 30, 60].includes(stp)) throw err(400, 'Los turnos pueden ofrecerse cada 5, 10, 15, 20, 30 o 60 minutos');
+    const put = (k, v) => db.prepare('INSERT OR REPLACE INTO bp_settings(k,v) VALUES(?,?)').bind(k, v);
+    await db.batch([put('schedule', JSON.stringify(sch)), put('book_days', String(bd)), put('slot_step', String(stp))]);
+    const fut = (await db.prepare("SELECT date,time,duration FROM bp_appts WHERE kind='turno' AND status='pending' AND date>=?").bind(n.date).all()).results;
+    const outside = fut.filter(a => !(sch[new Date(a.date + 'T12:00:00Z').getUTCDay()] || []).some(([x, y]) => tm(a.time) >= tm(x) && tm(a.time) + a.duration <= tm(y))).length;
+    return J(200, { ok: true, outside });
+  }
+  if (p === '/api/admin/security' && req.method === 'POST') {
+    const q = String(B.question || '').trim().slice(0, 100), a = norm(B.answer), keep = !a && !!st.sec_a, mx = Math.round(+B.pin_max), lk = Math.round(+B.pin_lock);
+    if (q.length < 5 || (!keep && a.length < 2)) throw err(400, 'Escribí la pregunta y su respuesta');
+    if (!(mx >= 3 && mx <= 10) || !(lk >= 5 && lk <= 120)) throw err(400, 'Intentos: de 3 a 10. Bloqueo: de 5 a 120 minutos');
+    const put = (k, v) => db.prepare('INSERT OR REPLACE INTO bp_settings(k,v) VALUES(?,?)').bind(k, v);
+    await db.batch([put('sec_q', q), put('pin_max', String(mx)), put('pin_lock', String(lk)), ...(keep ? [] : [put('sec_a', await hash('ans|' + a))])]);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/logo' && req.method === 'POST') {
+    const img = B.image || null;
+    if (img && !(await db.prepare('SELECT id FROM bp_images WHERE id=?').bind(img).first())) throw err(400, 'Imagen inválida');
+    const old = st.logo;
+    await db.prepare('INSERT OR REPLACE INTO bp_settings(k,v) VALUES(?,?)').bind('logo', img || '').run();
+    if (old && old !== img) await db.prepare('DELETE FROM bp_images WHERE id=?').bind(old).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/late' && req.method === 'POST') {
+    const hrs = Math.round(+B.hours), pct = Math.round(+B.pct);
+    if (!['off', 'warn', 'fee'].includes(B.mode)) throw err(400, 'Elegí una opción');
+    if (!(hrs >= 1 && hrs <= 48)) throw err(400, 'Las horas van de 1 a 48');
+    if (!(pct >= 1 && pct <= 100)) throw err(400, 'El porcentaje va de 1 a 100');
+    const put = (k, v) => db.prepare('INSERT OR REPLACE INTO bp_settings(k,v) VALUES(?,?)').bind(k, v);
+    await db.batch([put('late_mode', B.mode), put('late_hours', String(hrs)), put('late_pct', String(pct))]);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/staff' && req.method === 'POST') {
+    const nm = String(B.name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (nm.length < 2) throw err(400, 'Escribí el nombre');
+    const cm = B.comm === '' || B.comm == null ? null : Math.round(+B.comm);
+    if (cm !== null && !(cm >= 0 && cm <= 100)) throw err(400, 'La comisión va de 0 a 100');
+    if (await db.prepare('SELECT id FROM bp_staff WHERE active=1 AND LOWER(name)=LOWER(?) AND id!=?').bind(nm, B.id || '').first()) throw err(409, 'Ya hay alguien con ese nombre');
+    if (B.id) {
+      if (!(await db.prepare('SELECT id FROM bp_staff WHERE id=?').bind(B.id).first())) throw err(404, 'Persona no encontrada');
+      await db.prepare('UPDATE bp_staff SET name=?,comm=? WHERE id=?').bind(nm, cm, B.id).run();
+      return J(200, { ok: true, id: B.id });
+    }
+    const np = String(B.pin || ''); pinRule(np);
+    if ((await db.prepare('SELECT COUNT(*) n FROM bp_staff WHERE active=1').first()).n >= 20) throw err(400, 'Llegaste al máximo de 20 personas');
+    const id = uid('t');
+    await db.prepare("INSERT INTO bp_staff(id,name,role,pin_hash,comm) VALUES(?,?,'barber',?,?)").bind(id, nm, await hash(np), cm).run();
+    return J(200, { ok: true, id });
+  }
+  if (p === '/api/admin/staff/active' && req.method === 'POST') {
+    const s = await db.prepare('SELECT id,name,role FROM bp_staff WHERE id=?').bind(B.id).first();
+    if (!s) throw err(404, 'Persona no encontrada');
+    if (s.role === 'owner') throw err(400, 'No se puede dar de baja al dueño');
+    if (B.active) {
+      if (await db.prepare('SELECT id FROM bp_staff WHERE active=1 AND LOWER(name)=LOWER(?)').bind(s.name).first()) throw err(409, 'Ya hay alguien activo con ese nombre');
+      await db.prepare('UPDATE bp_staff SET active=1 WHERE id=?').bind(s.id).run();
+      return J(200, { ok: true });
+    }
+    const pend = (await db.prepare("SELECT COUNT(*) n FROM bp_appts WHERE staff_id=? AND status='pending' AND date>=?").bind(s.id, n.date).first()).n;
+    if (pend) throw err(409, `${s.name} tiene ${pend} turno${pend === 1 ? '' : 's'} pendiente${pend === 1 ? '' : 's'}. Movelos o cancelalos antes de darlo de baja.`);
+    await db.batch([db.prepare('UPDATE bp_staff SET active=0 WHERE id=?').bind(s.id), db.prepare('DELETE FROM bp_sessions WHERE staff_id=?').bind(s.id), db.prepare("DELETE FROM bp_subs WHERE role='staff' AND ref=?").bind(s.id)]);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/staff-pin' && req.method === 'POST') {
+    const s = await staffOk(db, B.staff), np = String(B.pin || ''); pinRule(np);
+    await db.batch([db.prepare('UPDATE bp_staff SET pin_hash=? WHERE id=?').bind(await hash(np), s.id), db.prepare('DELETE FROM bp_sessions WHERE staff_id=?').bind(s.id)]);
+    await lockClear(db, 'login|' + s.id);
+    await audit(db, me, 'PIN restablecido', s.name);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/client' && req.method === 'POST') {
+    const c = await db.prepare('SELECT id FROM bp_clients WHERE id=?').bind(B.id).first();
+    if (!c) throw err(404, 'Cliente no encontrado');
+    const nm = String(B.name || '').trim().slice(0, 80), wa = String(B.whatsapp || '').replace(/\D/g, ''), bd = B.birthday || null;
+    if (!nm) throw err(400, 'Ingresá el nombre');
+    if (wa.length < 8) throw err(400, 'Ingresá un WhatsApp válido');
+    if (bd && !isDate(bd)) throw err(400, 'El cumpleaños no es una fecha válida');
+    await db.prepare('UPDATE bp_clients SET name=?,whatsapp=?,birthday=?,notes=? WHERE id=?').bind(nm, wa, bd, String(B.notes || '').trim().slice(0, 300), c.id).run();
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/client/del' && req.method === 'POST') { // borra el contacto; sus cortes pasados quedan en la caja como ventas del mostrador
+    const c = await db.prepare("SELECT id,name FROM bp_clients WHERE id=? AND id!='c_mostrador'").bind(String(B.id || '')).first();
+    if (!c) throw err(404, 'Cliente no encontrado');
+    if ((await db.prepare("SELECT COUNT(*) n FROM bp_appts WHERE client_id=? AND status='pending'").bind(c.id).first()).n) throw err(409, 'Tiene un turno o está en la fila. Cancelalo primero.');
+    const debt = (await db.prepare('SELECT COALESCE(SUM(amount),0) n FROM bp_fees WHERE client_id=? AND paid=0').bind(c.id).first()).n;
+    if (debt) throw err(409, `Debe ${money(debt)}. Registrá el cobro antes de borrarlo.`);
+    await db.batch([db.prepare("UPDATE bp_appts SET client_id='c_mostrador' WHERE client_id=?").bind(c.id), db.prepare("UPDATE bp_fees SET client_id='c_mostrador' WHERE client_id=?").bind(c.id), db.prepare('DELETE FROM bp_clients WHERE id=?').bind(c.id)]);
+    await audit(db, me, 'Borró un contacto', c.name);
+    return J(200, { ok: true });
+  }
+  if (p === '/api/admin/summary') { const s = await summaryData(db, n.date); return J(200, { ...s, text: summaryText(s) }); }
+  throw err(404, 'No encontrado');
 }
 
+// Utilidades que se le pasan al módulo de fidelización.
+// adminData sin lo financiero mientras el PIN de Finanzas no esté puesto.
+const adminSafe = async (req, db, st, n) => finStrip(await adminData(db, st, n), await finState(db, req));
+const LOYH = { J, err, uid, hash, who, pushReady, sendWebPush, pushToRef, cleanSub, audit };
 
-const PUSH_TRIGGER_PATHS = new Set(['/api/book','/api/cancel','/api/admin/cancel','/api/admin/block','/api/sync/inbound']);
 export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-
-    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-      const raw = url.pathname.replace(/^\/api\/?/, "");
-      const path = raw ? raw.split("/").filter(Boolean) : [];
-      const res = await onRequest({ request, env, ctx, params: { path } });
-      if (request.method === "POST" && res.status < 400 && syncOn(env) && env.DB) ctx.waitUntil(syncFlush(env, env.DB).catch(e => console.error('SYNC_FLUSH_ERROR', String(e?.message || e))));
-      if (request.method === "POST" && res.status < 400 && PUSH_TRIGGER_PATHS.has(url.pathname.replace(/\/+$/, ""))) {
-        ctx.waitUntil(flushPush(env).catch(e => console.error('PUSH_FLUSH_ERROR', String(e?.message || e))));
-      }
-      return res;
-    }
-
-    if (url.pathname === "/" || url.pathname === "") {
-      return new Response(ROOT, {headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
-    }
-    if (url.pathname === "/reservar" || url.pathname === "/reservar/") {
-      return new Response(RESERVAR.replaceAll('__GITHUB_LOGO_URL__',GITHUB_LOGO_URL).replaceAll('__GITHUB_CIRCULAR_LOGO_URL__',GITHUB_CIRCULAR_LOGO_URL).replaceAll('__GITHUB_ASSET_BASE__',GITHUB_ASSET_BASE), {headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
-    }
-    if (url.pathname === "/gestion" || url.pathname === "/gestion/") {
-      return new Response(GESTION.replaceAll('__GITHUB_LOGO_URL__',GITHUB_LOGO_URL), {headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
-    }
-    if (url.pathname === "/sw.js") {
-      return new Response(SW_JS, {headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/"}});
-    }
-    if (url.pathname === "/manifest-reservar.webmanifest" || url.pathname === "/manifest-gestion.webmanifest") {
-      const kind = url.pathname.includes("gestion") ? "gestion" : "reservar";
-      return new Response(JSON.stringify(manifestFor(kind)), {headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"public, max-age=3600"}});
-    }
-    if (url.pathname === "/badge.png") { // ícono chico de las notificaciones: silueta del logo, blanca sobre transparente (Android lo pinta por su forma)
-      const bin = atob(BADGE_PNG_B64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new Response(bytes, {headers:{"content-type":"image/png","cache-control":"public, max-age=86400"}});
-    }
-    if (url.pathname === "/icon.png") {
-      try {
-        const r = await fetch(GITHUB_CIRCULAR_LOGO_URL, {cf:{cacheEverything:true, cacheTtl:86400}});
-        if (r.ok) return new Response(r.body, {headers:{"content-type":"image/png","cache-control":"public, max-age=86400"}});
-      } catch (e) {}
-      return new Response("No encontrado", {status:404});
-    }
-
-    return new Response("No encontrado", {status:404});
+  async fetch(req, env, ctx) {
+    const u = new URL(req.url), p = u.pathname;
+    if (!p.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (/^\/api\/img\/static-[a-z]+$/.test(p)) return new Response(null, { status: 302, headers: { location: u.origin + '/img/' + p.slice(16) + '.webp', 'cache-control': 'public, max-age=86400' } });
+    if (!env.DB) return J(500, { error: 'Falta el binding D1 llamado DB.' });
+    if (req.method === 'POST' && p.startsWith('/api/admin/client')) dupC.t = 0;
+    try { await init(env.DB); const res = await route(req, env.DB, u, p, env, ctx); if (req.method === 'POST' && p !== '/api/sync/turno' && syncOn(env) && env.SYNC_URL) ctx.waitUntil(syncFlushOut(env, env.DB).catch(e => console.error('SYNC_OUT_ERROR', String(e?.message || e)))); return res; }
+    catch (e) { if (/UNIQUE constraint failed/i.test(String(e && e.message))) return J(409, { error: 'Ese cliente ya tiene un turno con ese barbero a esa misma hora.' }); return J(e.status || 400, { error: e.message, ...(e.soft ? { soft: true } : {}), ...(e.late ? { late: true, fee: e.fee } : {}), ...(e.locked ? { locked: true, setup: !!e.setup } : {}) }); }
   },
-
-  // Cron de Cloudflare (cada 5 minutos): crea los recordatorios de "falta 1 hora" y envía los avisos pendientes.
+  // Cron (wrangler.toml): recuerda por push los turnos de la próxima hora (al cliente, a su barbero y a los dueños) y reintenta los avisos pendientes.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runScheduled(env).catch(e => console.error('SCHEDULED_ERROR', String(e?.message || e))));
-  }
+    if (!env.DB) return;
+    ctx.waitUntil((async () => {
+      await init(env.DB); const n = now();
+      // Cada 10 min: solo recordatorios y avisos. La limpieza pesada (que recorre tablas enteras) corre una vez por hora (cuando el cron cae en el minuto 00).
+      const hourly = !event || !event.scheduledTime || new Date(event.scheduledTime).getUTCMinutes() < 10;
+      if (hourly) {
+        for (const q of ["CREATE INDEX IF NOT EXISTS bp_appts_pend ON bp_appts(date) WHERE status='pending'", 'CREATE INDEX IF NOT EXISTS bp_items_held ON bp_items(appt_id) WHERE held=1', 'CREATE INDEX IF NOT EXISTS bp_notif_pushed ON bp_notif(pushed)', 'CREATE INDEX IF NOT EXISTS bp_sync_et ON bp_sync_out(estado,t)']) await env.DB.prepare(q).run().catch(() => {});
+        await runRecurring(env.DB, n);
+        await env.DB.prepare("DELETE FROM bp_audit WHERE at<datetime('now','-400 day')").run();
+        await env.DB.prepare('DELETE FROM bp_tomb WHERE t<?').bind(Date.now() - 120 * 864e5).run().catch(() => {});
+        await env.DB.prepare('DELETE FROM bp_limits WHERE t<?').bind(Date.now() - 86400000).run();
+        await closeOld(env.DB);
+        await loyReconcile(env.DB).catch(e => console.error('LOY_RECONCILE', String(e?.message || e)));
+        await env.DB.prepare("DELETE FROM bp_images WHERE created_at<datetime('now','-1 day') AND id NOT IN (SELECT photo FROM bp_services WHERE photo IS NOT NULL) AND id NOT IN (SELECT photo FROM bp_products WHERE photo IS NOT NULL) AND id NOT IN (SELECT v FROM bp_settings WHERE k='logo')").run();
+        await env.DB.prepare("DELETE FROM bp_notif WHERE created_at<datetime('now','-60 day')").run();
+      }
+      const rows = (await env.DB.prepare("SELECT a.id,a.time,a.staff_id,a.service_name sname,c.name cname,s.name staff,substr(c.whatsapp,-10) w FROM bp_appts a JOIN bp_clients c ON c.id=a.client_id JOIN bp_staff s ON s.id=a.staff_id WHERE a.kind='turno' AND a.status='pending' AND a.reminded=0 AND a.date=?").bind(n.date).all()).results.filter(a => tm(a.time) > n.min && tm(a.time) - n.min <= 60);
+      const owners = rows.length ? (await env.DB.prepare("SELECT id FROM bp_staff WHERE role='owner' AND active=1").all()).results.map(x => x.id) : [];
+      for (const a of rows) {
+        const left = tm(a.time) - n.min, cuando = left >= 55 ? 'en 1 hora' : `en ${left} min`;
+        // Recordatorio para el barbero del turno y para los dueños (y solo ellos). Id fijo por turno y persona: se crea una sola vez.
+        await env.DB.batch([...new Set([a.staff_id, ...owners])].map(id => env.DB.prepare("INSERT OR IGNORE INTO bp_notif(id,staff_id,kind,title,body,seen,pushed) VALUES(?,?,'reminder',?,?,1,0)").bind('nrem_' + a.id + '_' + id, id, `Turno ${cuando}`, `${a.cname} · ${a.sname} · ${a.time}`)));
+        await pushToRef(env, env.DB, 'client', a.w, { title: 'Tu turno', body: `Hoy a las ${a.time} con ${a.staff}. Si no podés venir, cancelalo desde la app.`, url: '/reservar/mis-turnos.html', tag: 'cr_' + a.id }, 1800);
+        await env.DB.prepare('UPDATE bp_appts SET reminded=1 WHERE id=?').bind(a.id).run();
+      }
+      await syncFlushOut(env, env.DB).catch(e => console.error('SYNC_OUT_ERROR', String(e?.message || e)));
+      await loyDrain(LOYH, env, env.DB).catch(e => console.error('LOY_DRAIN', String(e?.message || e)));
+      await flushPush(env);
+    })());
+  },
 };

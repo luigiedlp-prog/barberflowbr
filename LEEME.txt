@@ -1,0 +1,3 @@
+BarberFlowBR 2.0 = sistema de Fausto (el más completo) + estética de BarberFlowBR.
+Leé DEPLOY.md (cómo subirlo) y MIGRACION.md (qué datos pasan y cómo).
+Borrá del repo todo lo de la 1.0 antes de subir esto.
