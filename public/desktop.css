@@ -1,0 +1,364 @@
+/* ===== Escritorio (PC y pantallas anchas, desde 820px) =====
+   Se carga al final en /reservar/, mis-turnos y /gestion/. En celulares y tablets chicas no cambia nada.
+   - Reserva: formulario a la izquierda y resumen fijo a la derecha.
+   - Gestión: menú lateral en lugar de la barra de abajo, contenido centrado y ventanas en el medio. */
+@media (min-width:820px){
+  /* Con layout propio de escritorio se saca el zoom del 75% (solo servía para la columna angosta) */
+  html,html[data-role=client]{zoom:1}
+  /* Pantallas con poco ancho en CSS px (notebooks con escala alta): la gestión se ve como con el zoom del navegador al 85% */
+  @media (max-width:1279px){html[data-role=admin]{zoom:.85}}
+
+  /* ---------- Reserva ---------- */
+  html[data-role=client] .wrap{max-width:640px}
+  html[data-role=client] body.room .wrap{max-width:1120px;padding-left:32px;padding-right:32px}
+  #app:has(>#summary){display:grid;grid-template-columns:minmax(0,1fr) 390px;column-gap:40px;row-gap:0;align-items:start}
+  #app:has(>#summary)>*{grid-column:1;min-width:0}
+  #app:has(>#summary)>#summary{grid-column:2;grid-row:1 / span 40;align-self:stretch}
+  #summary .dock{position:sticky;top:24px;bottom:auto;margin-top:26px}
+  /* Pantalla de "¡Listo!" (comprobante): sin el resumen a la derecha, queda angosta y centrada en vez de estirarse a todo el ancho */
+  #app:not(:has(>#summary))>.center{max-width:560px;margin-left:auto;margin-right:auto}
+  /* "Mis turnos / cancelar" y el crédito quedan centrados bajo la columna del formulario, no bajo toda la pantalla (390px del resumen + 40px de separación) */
+  html[data-role=client] body.room:not(.onescreen) .wrap:has(#summary)>.hint,
+  html[data-role=client] body.room:not(.onescreen) .wrap:has(#summary)>.credit{margin-right:430px!important}
+  /* la foto de fondo ocupa toda la pantalla (antes era una franja de celular) */
+  html[data-theme=dark] body.room .roomfx{-webkit-mask-image:none;mask-image:none}
+  html[data-theme=dark] body.room .roomfx img{width:100%}
+
+  /* ---------- Gestión ---------- */
+  html[data-role=admin] body:has(#tabbar:not(.hidden)){padding-left:232px}
+  html[data-role=admin] .wrap{max-width:980px;padding-bottom:48px}
+  html[data-role=admin] .stats{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  html[data-role=admin] .tabbar{left:0;right:auto;top:0;bottom:0;width:232px;max-width:none;margin:0;padding:24px 14px;border-radius:0;border-width:0 1px 0 0;box-shadow:none;overflow-y:auto}
+  html[data-role=admin] .tabbar .in{display:flex;flex-direction:column;gap:4px;max-width:none;margin:0}
+  html[data-role=admin] .tab{flex-direction:row;justify-content:flex-start;gap:12px;padding:12px 14px;font-size:15px;border-radius:14px;text-align:left}
+  html[data-role=admin] .tab svg.i{width:22px;height:22px;flex:none}
+  html[data-role=admin] .tab:focus-visible{outline:2px solid var(--gold,#13b957);outline-offset:2px}
+  /* Aviso de PIN de ejemplo: separado del encabezado y del título */
+  html[data-role=admin] #app>.group.pad:first-child:has(+ .title){margin-top:14px;margin-bottom:22px!important}
+  html[data-role=admin] .fab{right:36px;bottom:36px}
+  html[data-role=admin] .toast{bottom:32px}
+
+  /* Encabezado: logo a la izquierda y campana, salir y tema juntos a la derecha (antes quedaban repartidos por todo el ancho) */
+  html[data-role=admin] .bar{justify-content:flex-end}
+  html[data-role=admin] .bar .who{margin-right:auto}
+  /* Botones grandes de pantalla completa: en PC no se estiran a 900px */
+  html[data-role=admin] #app>.btn{display:inline-flex;width:auto!important;min-width:0;padding:0 32px}
+  html[data-role=admin] #app>.group.pad:first-child:has(+ .title) .btn{display:inline-flex;width:auto;min-width:200px;min-height:44px;padding:0 28px;font-size:15px}
+  /* Turno: "Recordarle por WhatsApp" y "Mover o editar" lado a lado, con el texto centrado y sin subrayado (el enlace y el botón se veían distintos) */
+  html[data-role=admin] .ev{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
+  html[data-role=admin] .ev>*{grid-column:1/-1}
+  html[data-role=admin] .ev>a.btn,html[data-role=admin] .ev>a.btn+button.btn{grid-column:auto}
+  html[data-role=admin] .ev>.btn{display:flex!important;align-items:center;justify-content:center;text-align:center;text-decoration:none;width:auto!important;min-height:46px;font-size:16px}
+
+  /* Formularios emergentes: casilla de "Adicionales" alineada con su texto y más aire antes del botón de guardar */
+  .sheet .field label.hhead{display:flex;align-items:center;gap:10px;margin:2px 4px 8px;color:var(--text)}
+  .sheet .hhead input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--gold,#13b957)}
+  .sheet .hhead span{font-size:15px;color:var(--text)}
+  .sheet .btn.primary{margin-top:24px}
+
+  /* Ventanas emergentes: en el centro de la pantalla, no pegadas abajo */
+  .overlay{align-items:center;padding:24px}
+  .sheet{max-width:560px;border-radius:24px;border-bottom:1px solid var(--line2);padding-top:22px;padding-bottom:24px}
+  .sheet .handle{display:none}
+}
+/* ===== Reserva en UNA sola pantalla (PC 16:9, sin scroll) =====
+   Se activa desde /reservar/ (clase body.onescreen) en ventanas anchas (860px+), horizontales y de 380px+ de alto.
+   4 tarjetas idénticas y simétricas: marca y modo | servicio | barbero, día y horario | datos y confirmar.
+   Mantiene todo el estilo del celular (fotos, descripciones, tildes, postes, pasos, subtítulos, ayudas, iconos).
+   El script achica o agranda el conjunto solo (entre 66% y 140%) para que entre sin scroll en cualquier pantalla. */
+@media (min-width:860px){
+  html:has(body.onescreen){zoom:1!important;height:100%;overflow:hidden}
+  html[data-role=client] body.room.onescreen{height:100%;overflow:hidden}
+  html[data-role=client] body.room.onescreen .wrap{max-width:none;height:100dvh;padding:calc(var(--sat) + 8px) 32px 15px;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto minmax(0,1fr) auto;column-gap:24px;align-items:center}
+  html[data-role=client] body.room.onescreen .wrap>.bar{grid-column:1/-1;min-height:28px}
+  html[data-role=client] body.room.onescreen #app{grid-column:1/-1;position:relative;display:block;height:100%;min-height:0;overflow-x:hidden;overflow-y:auto}
+  html[data-role=client] body.room.onescreen .wrap>.hint{grid-column:1;margin:0!important;text-align:left!important}
+  html[data-role=client] body.room.onescreen .wrap>.credit{grid-column:2;margin:0!important}
+  html[data-role=client] body.room.onescreen .credit a{padding:2px 6px;font-size:12.5px}
+  html[data-role=client] body.room.onescreen .credit img{width:24px;height:24px}
+
+  /* grilla: 4 tarjetas iguales, mismos márgenes y huecos */
+  html[data-role=client] body.room.onescreen .cols{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;counter-reset:st;opacity:0;transition:opacity .25s}
+  html[data-role=client] body.room.onescreen .cols.fit{opacity:1}
+  html[data-role=client] body.room.onescreen .c{display:flex;flex-direction:column;gap:16px;min-width:0;min-height:0;padding:26px 24px;border-radius:28px;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;background:rgba(12,12,15,.66);border:1px solid var(--line);box-shadow:0 20px 60px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);transition:border-color .35s,box-shadow .35s,opacity .3s}
+  html[data-role=client] body.room.onescreen .c>*{flex:none}
+  html[data-role=client] body.room.onescreen .c>.sec{margin-top:0}
+  html[data-role=client] body.room.onescreen #when{display:contents}
+  html[data-role=client] body.room.onescreen #prods:empty{display:none}
+  html[data-role=client] body.room.onescreen #secSvc{flex:1;display:flex;flex-direction:column}
+  html[data-role=client] body.room.onescreen #secSvc #adds{margin-top:auto}
+  html[data-role=client] body.room.onescreen .c3:has(#when>.sec+.sec){justify-content:space-between}
+  html[data-role=client] body.room.onescreen #summary{margin-top:auto}
+
+  /* títulos de paso: círculo numerado + título + subtítulo, centrados */
+  html[data-role=client] body.room.onescreen .sechead{display:flex;flex-direction:column;align-items:center;gap:3px;padding:0 0 10px;margin:0;border:0;text-align:center}
+  html[data-role=client] body.room.onescreen .sechead b{display:inline-flex;align-items:center;justify-content:center;font-size:21px}
+  html[data-role=client] body.room.onescreen .sechead span{font-size:12px}
+  html[data-role=client] body.room.onescreen #secSvc>.sechead b,html[data-role=client] body.room.onescreen #secStf>.sechead b,html[data-role=client] body.room.onescreen #when .sechead b,html[data-role=client] body.room.onescreen #secData>.sechead b{counter-increment:st}
+  html[data-role=client] body.room.onescreen #secSvc>.sechead b::before,html[data-role=client] body.room.onescreen #secStf>.sechead b::before,html[data-role=client] body.room.onescreen #when .sechead b::before,html[data-role=client] body.room.onescreen #secData>.sechead b::before{content:counter(st);display:inline-grid;place-items:center;width:23px;height:23px;margin-right:10px;border-radius:50%;background:var(--gold,#13b957);color:#04130a;font:600 12.5px/1 var(--font);letter-spacing:0}
+  html[data-role=client] body.room.onescreen #adds .sechead b{font-size:16px}
+
+  /* tarjeta 1: marca sobre la foto de la barbería, con todo su estilo */
+  html[data-role=client] body.room.onescreen .c1{justify-content:space-between;border-color:var(--line2);background:linear-gradient(180deg,rgba(8,8,10,.50) 0%,rgba(8,8,10,.78) 55%,rgba(8,8,10,.94) 100%),url(/img/sala.webp) center/cover}
+  html[data-role=client] body.room.onescreen .c1>.hero{padding:0}
+  html[data-role=client] body.room.onescreen .c1 .halo{width:124px;height:124px;margin:0 auto 14px}
+  html[data-role=client] body.room.onescreen .c1>.group{margin:0!important;background:rgba(255,255,255,.07);border:1px solid var(--line2);box-shadow:none;padding:12px 14px}
+  html[data-role=client] body.room.onescreen .c1 .hero .contact{margin-top:12px;gap:7px}
+  html[data-role=client] body.room.onescreen .contact a{padding:6px 11px;font-size:12.5px}
+  html[data-role=client] body.room.onescreen .c1 .seg{background:rgba(0,0,0,.45);grid-auto-flow:row;grid-auto-columns:auto;gap:4px;padding:4px;border-radius:20px}
+  html[data-role=client] body.room.onescreen .c1 .seg button{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 16px;border-radius:16px;text-align:left}
+  html[data-role=client] body.room.onescreen .c1 .seg button b{font-size:15px;white-space:nowrap}
+  html[data-role=client] body.room.onescreen .c1 .seg button small{font-size:12px}
+  html[data-role=client] body.room.onescreen .c1>.steps{margin:0}
+
+  /* tarjeta 2: servicios con foto, descripción y tilde */
+  /* fotos fundidas dentro de la tarjeta: se desvanecen de derecha a izquierda detrás del precio */
+  html[data-role=client] body.room.onescreen .svc{padding:12px 14px;gap:12px}
+  html[data-role=client] body.room.onescreen .svc:has(.ic.ph){position:relative;overflow:hidden;isolation:isolate;min-height:70px}
+  html[data-role=client] body.room.onescreen .svc .ic.ph,html[data-role=client] body.room.onescreen .svc.on .ic.ph{position:absolute;left:auto;right:0;top:0;bottom:0;width:62%;height:auto;border-radius:0;z-index:-1;background:none;outline:none;box-shadow:none;opacity:.42;transition:opacity .35s;-webkit-mask-image:linear-gradient(270deg,#000 0%,rgba(0,0,0,.7) 32%,transparent 100%);mask-image:linear-gradient(270deg,#000 0%,rgba(0,0,0,.7) 32%,transparent 100%)}
+  html[data-role=client] body.room.onescreen .svc .ic.ph img{width:100%;height:100%;object-fit:cover}
+  html[data-role=client] body.room.onescreen .svc.on .ic.ph{opacity:.85}
+  html[data-role=client] body.room.onescreen .svc:hover .ic.ph{opacity:.8}
+  html[data-role=client] body.room.onescreen .svc:has(.ic.ph) .pr,html[data-role=client] body.room.onescreen .svc:has(.ic.ph) .ck{position:relative;z-index:1;text-shadow:0 1px 10px rgba(0,0,0,.85)}
+  html[data-role=client] body.room.onescreen #adds .group,html[data-role=client] body.room.onescreen #svcs{margin:0}
+
+  /* el listado de servicios se estira: sin hueco entre los servicios y "Adicionales" */
+  html[data-role=client] body.room.onescreen #secSvc #svcs{flex:1 0 auto;display:flex;flex-direction:column}
+  html[data-role=client] body.room.onescreen #secSvc #svcs .svc{flex:1 0 auto}
+  html[data-role=client] body.room.onescreen #secSvc #adds{margin-top:16px}
+  html[data-role=client] body.room.onescreen .svc:has(.ic.ph) .ck{background:rgba(0,0,0,.4)}
+  /* tarjeta 3: barberos en dos columnas (el impar ocupa todo el ancho), día y horarios con etiquetas */
+  html[data-role=client] body.room.onescreen #stf{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:none;border:0;box-shadow:none;overflow:visible}
+  html[data-role=client] body.room.onescreen #stf .svc{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:9px 10px;gap:8px;min-width:0}
+  html[data-role=client] body.room.onescreen #stf .svc::before{display:none}
+  html[data-role=client] body.room.onescreen #stf .svc .ic{width:30px;height:30px;font-size:12px;flex:none}
+  html[data-role=client] body.room.onescreen #stf .svc .main b{font-size:14px;white-space:nowrap}
+  html[data-role=client] body.room.onescreen #stf .svc .ck{width:18px;height:18px;flex:none}
+  html[data-role=client] body.room.onescreen #stf .svc.on{background:linear-gradient(90deg,rgba(19,185,87,.2),rgba(19,185,87,.05));box-shadow:0 0 0 1px var(--gold,#13b957) inset}
+  html[data-role=client] body.room.onescreen #stf>.svc:last-child:nth-child(odd){grid-column:1/-1}
+  html[data-role=client] body.room.onescreen #when .group.pad{padding:12px;min-height:236px}
+  html[data-role=client] body.room.onescreen #when .tgroup .times{display:flex;flex-wrap:wrap;justify-content:center;gap:7px}
+  html[data-role=client] body.room.onescreen #when .time{flex:0 0 calc((100% - 35px)/6);height:34px;padding:0;min-width:0;font-size:12.5px;letter-spacing:-.01em}
+  html[data-role=client] body.room.onescreen .tgroup .small{text-align:center;margin:0 0 6px}
+  html[data-role=client] body.room.onescreen .tgroup+.tgroup{margin-top:10px}
+  html[data-role=client] body.room.onescreen .time.on{background:var(--gold,#13b957);color:#04130a;border-color:transparent;box-shadow:0 4px 18px rgba(19,185,87,.35);font-weight:600}
+
+  /* productos (si el negocio los tiene): van en la tarjeta 1, que es la que tiene lugar de sobra */
+  html[data-role=client] body.room.onescreen #prods .svc{padding:8px 12px;min-height:60px}
+  html[data-role=client] body.room.onescreen #prods .sechead b{font-size:17px}
+  html[data-role=client] body.room.onescreen .c1 #prods .group{background:rgba(255,255,255,.06);border-color:var(--line2)}
+  /* tarjeta 4: datos con ayudas, productos y resumen con iconos al pie */
+  html[data-role=client] body.room.onescreen #dataBox{padding:12px 14px}
+  html[data-role=client] body.room.onescreen .field{margin-top:10px}
+  html[data-role=client] body.room.onescreen .field input:not([type=checkbox]){min-height:44px;font-size:15.5px}
+  html[data-role=client] body.room.onescreen .field .pair .prefix{width:80px;padding:0 6px;text-align:center}
+  html[data-role=client] body.room.onescreen .dock{position:static;margin:0;min-height:150px;padding:16px;border-radius:20px;background:linear-gradient(180deg,rgba(19,185,87,.16),rgba(19,185,87,.05))!important;border:1px solid rgba(19,185,87,.55)}
+  html[data-role=client] body.room.onescreen .dock .btn{white-space:nowrap;letter-spacing:.1em;font-size:13.5px;padding:0 12px}
+
+  /* la tarjeta del paso actual resalta, y la de datos queda apagada hasta que corresponde */
+  html[data-role=client] body.room.onescreen .cols[data-n="0"]>.c2,html[data-role=client] body.room.onescreen .cols[data-n="1"]>.c3,html[data-role=client] body.room.onescreen .cols[data-n="2"]>.c3,html[data-role=client] body.room.onescreen .cols[data-n="3"]>.c4{border-color:rgba(19,185,87,.55);box-shadow:0 20px 60px rgba(0,0,0,.45),0 0 0 1px rgba(19,185,87,.25),0 0 40px rgba(19,185,87,.12)}
+  html[data-role=client] body.room.onescreen .cols[data-n="0"]>.c4,html[data-role=client] body.room.onescreen .cols[data-n="1"]>.c4,html[data-role=client] body.room.onescreen .cols[data-n="2"]>.c4{opacity:.45}
+  @keyframes colin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  html[data-role=client] body.room.onescreen .cols.fit>.c{animation:colin .55s cubic-bezier(.2,.8,.2,1) both}
+  html[data-role=client] body.room.onescreen .cols.fit>.c2{animation-delay:.07s}html[data-role=client] body.room.onescreen .cols.fit>.c3{animation-delay:.14s}html[data-role=client] body.room.onescreen .cols.fit>.c4{animation-delay:.21s}
+  html[data-role=client] body.room.onescreen .svc:focus-visible,html[data-role=client] body.room.onescreen .time:focus-visible,html[data-role=client] body.room.onescreen .seg button:focus-visible,html[data-role=client] body.room.onescreen .btn:focus-visible,html[data-role=client] body.room.onescreen .field input:focus-visible{outline:2px solid var(--gold,#13b957);outline-offset:2px}
+
+  /* pantalla de "¡Listo!": centrada y ajustada para que tampoco necesite scroll */
+  html[data-role=client] body.room.onescreen .okwrap{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0;display:flex;flex-direction:column;align-items:center}
+  html[data-role=client] body.room.onescreen .okwrap>.center{flex:0 1 auto;width:560px;max-width:100%;min-height:0;max-height:100%;overflow-y:auto;margin:0 auto}
+
+  html[data-theme=light][data-role=client] body.room.onescreen .svc:has(.ic.ph) .pr,html[data-theme=light][data-role=client] body.room.onescreen .svc:has(.ic.ph) .ck{text-shadow:0 1px 8px rgba(255,255,255,.9)}
+  html[data-theme=light][data-role=client] body.room.onescreen .svc .ic.ph{opacity:.5}
+  html[data-theme=light][data-role=client] body.room.onescreen .svc.on .ic.ph{opacity:.9}
+  html[data-theme=light][data-role=client] body.room.onescreen .svc:has(.ic.ph) .ck{background:rgba(255,255,255,.55)}
+  /* tema claro: el panel de marca sigue oscuro sobre la foto y las tarjetas se vuelven claras */
+  html[data-theme=light][data-role=client] body.room.onescreen .c1{--card:#18181b;--card2:#222226;--card3:#2b2b30;--line:rgba(19,185,87,.16);--line2:rgba(19,185,87,.3);--text:#f5f7f5;--sub:#a8a397;--dim:#6f6b62;--red:#13b957;--red2:#0fa84a;--gold:#13b957;--gold2:#3ddc84;--gold-ink:#35d07a;--tint:rgba(19,185,87,.14);--silver:linear-gradient(180deg,#d6ffe5 10%,#0fa84a 100%);color:#f5f7f5;color-scheme:dark}
+  html[data-theme=light][data-role=client] body.room.onescreen .c1 .seg button.on{background:rgba(255,255,255,.12);color:#f5f7f5;box-shadow:0 0 0 1px rgba(19,185,87,.5) inset}
+  html[data-theme=light][data-role=client] body.room.onescreen .c1 .seg button:not(.on){color:#a8a397}
+  html[data-theme=light][data-role=client] body.room.onescreen .c2,html[data-theme=light][data-role=client] body.room.onescreen .c3,html[data-theme=light][data-role=client] body.room.onescreen .c4{background:rgba(255,255,255,.80);border-color:rgba(43,43,46,.12);box-shadow:0 18px 50px rgba(43,43,46,.13)}
+  html[data-theme=light][data-role=client] body.room.onescreen #stf .svc{background:rgba(43,43,46,.035);border-color:rgba(43,43,46,.10)}
+  html[data-theme=light][data-role=client] body.room.onescreen #stf .svc.on{background:linear-gradient(90deg,rgba(19,185,87,.28),rgba(19,185,87,.08))}
+  html[data-theme=light][data-role=client] body.room.onescreen .dock{background:linear-gradient(180deg,rgba(19,185,87,.22),rgba(19,185,87,.08))!important;border-color:rgba(176,138,48,.6)}
+  html[data-theme=light][data-role=client] body.room.onescreen .time.on{background:var(--gold,#13b957);color:#04130a;border-color:transparent}
+}
+
+/* pantallas bajas (notebooks chicas): mismas cosas, un poco más compactas */
+@media (min-width:860px) and (max-height:720px){
+  html[data-role=client] body.room.onescreen .c{padding:20px 20px;gap:12px}
+  html[data-role=client] body.room.onescreen .sechead{padding-bottom:6px}
+  html[data-role=client] body.room.onescreen .sechead b{font-size:19px}
+  html[data-role=client] body.room.onescreen .svc{padding:8px 12px}
+  html[data-role=client] body.room.onescreen #when .group.pad{min-height:0;padding:10px}
+  html[data-role=client] body.room.onescreen #when .time{height:30px}
+  html[data-role=client] body.room.onescreen .tgroup+.tgroup{margin-top:6px}
+  html[data-role=client] body.room.onescreen .field{margin-top:7px}
+  html[data-role=client] body.room.onescreen .field input:not([type=checkbox]){min-height:40px}
+  html[data-role=client] body.room.onescreen .dock{min-height:0;padding:12px}
+  html[data-role=client] body.room.onescreen .c1 .halo{width:96px;height:96px;margin-bottom:8px}
+  html[data-role=client] body.room.onescreen .c1{gap:8px}
+  html[data-role=client] body.room.onescreen .c1>.group{padding:8px 12px}
+  html[data-role=client] body.room.onescreen .c1 .hero .contact{margin-top:8px}
+  html[data-role=client] body.room.onescreen .c1 .seg button{padding:7px 14px}
+  html[data-role=client] body.room.onescreen #prods .svc{padding:5px 10px;min-height:46px}
+  html[data-role=client] body.room.onescreen #prods .sechead span{display:none}
+}
+
+/* Menú lateral de Gestión en PC (mouse): solo iconos; al pasar el mouse (o navegar con el teclado) se despliega con los textos por encima del contenido.
+   Tablets anchas sin mouse conservan el menú completo de siempre. */
+@media (min-width:820px) and (hover:hover) and (pointer:fine){
+  html[data-role=admin] body:has(#tabbar:not(.hidden)){padding-left:76px}
+  html[data-role=admin] .tabbar{width:76px;padding:24px 12px;overflow-x:hidden;white-space:nowrap;transition:width .28s cubic-bezier(.22,1,.36,1),box-shadow .28s}
+  html[data-role=admin] .tab:focus-visible{outline-offset:-2px}
+  html[data-role=admin] .tab .tabbdg{top:5px;left:31px}
+  html[data-role=admin] .tabbar:not(:hover):not(:focus-within) .tab{font-size:0}
+  html[data-role=admin][data-theme] .tabbar:hover,html[data-role=admin][data-theme] .tabbar:focus-within{width:232px;box-shadow:14px 0 44px rgba(0,0,0,.55)!important}
+  html[data-role=admin][data-theme=light] .tabbar:hover,html[data-role=admin][data-theme=light] .tabbar:focus-within{box-shadow:14px 0 40px rgba(0,40,15,.22)!important}
+}
+@media (min-width:820px) and (hover:hover){
+  html[data-role=admin] .tab:not(.active):hover{background:rgba(128,128,128,.12);color:inherit}
+  button,.btn,.svc,.time{cursor:pointer}
+}
+
+/* ===== Gestión en PC: aprovechar el ancho, tarjetas alineadas, tablas/listas en columnas y formularios en dos columnas =====
+   Solo desde 820px y solo en /gestion (data-role=admin). El atributo data-v de #app lo pone gestion-fx.js según la pestaña. En celular no cambia nada. */
+@media (min-width:820px){
+  html[data-role=admin] .wrap{max-width:1320px;padding-left:36px;padding-right:36px}
+  html[data-role=admin] .title{margin:6px 0 16px}
+  html[data-role=admin] a.btn{text-decoration:none}
+  html[data-role=admin] a.btn[style*="display:block"]{display:flex!important;align-items:center;justify-content:center}
+  /* avisos: el botón no se estira a todo el ancho */
+  html[data-role=admin] #app:not([data-v=login])>.group.pad>.btn{display:inline-flex;width:auto;min-width:200px;padding:0 28px}
+
+  /* grilla base de 12 columnas (todas las pestañas menos Ajustes y el login) */
+  html[data-role=admin] #app:where([data-v]:not([data-v=login]):not([data-v=cfg])){display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;align-items:start}
+  html[data-role=admin] #app:where([data-v]:not([data-v=login]):not([data-v=cfg]))>:where(*){grid-column:1/-1;min-width:0}
+  html[data-role=admin] #app[data-v]>.btn{justify-self:start}
+
+  /* tarjetas de turnos: grilla que se adapta al ancho, hora arriba de cada tarjeta, todas del mismo alto */
+  html[data-role=admin] .sec:has(>.appt){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px 20px;align-items:stretch}
+  html[data-role=admin] .sec:has(>.appt)>:not(.appt){grid-column:1/-1}
+  html[data-role=admin] .appt{margin:0;flex-direction:column;gap:6px;min-width:0}
+  html[data-role=admin] .appt .tm{width:auto;padding:0 4px;font-size:16px;color:var(--gold2,#3ddc84)}
+  html[data-role=admin] .appt .ev{flex:1;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-role=admin] .ev>.btn{white-space:normal;line-height:1.15;font-size:15px;padding:6px 10px}
+  html[data-role=admin] a.btn[href*="wa.me"]{white-space:normal;font-size:15px;padding:6px 10px}
+  html[data-role=admin] .ev .evacts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-role=admin] .ev .evacts .go{grid-column:1/-1}
+
+  /* ---------- Mi día ---------- */
+  html[data-role=admin] #app[data-v=dia]>.today{grid-column:1/8;margin:0}
+  html[data-role=admin] #app[data-v=dia]>.next{grid-column:8/13;margin:0!important;align-self:stretch}
+  html[data-role=admin] #app[data-v=dia]>.today:not(:has(+.next)){grid-column:1/-1}
+  html[data-role=admin] #app[data-v=dia]>.today+.next{grid-row:auto}
+  html[data-role=admin] #app[data-v=dia]>.group.pad{margin-bottom:14px!important}
+  html[data-role=admin] #app[data-v=dia] .sec>.group:not(.pad){max-width:none}
+
+  /* Turnos, Fila y Productos: una al lado de la otra; las vacías ocupan poco lugar y las que tienen datos se reparten el resto */
+  html[data-role=admin] #app[data-v=dia] .trio{display:flex;flex-wrap:wrap;gap:26px 22px;align-items:flex-start;margin-top:26px}
+  html[data-role=admin] #app[data-v=dia] .trio>.sec{margin-top:0;flex:1 1 200px;min-width:0}
+  html[data-role=admin] #app[data-v=dia] .trio>.sec:has(.appt),html[data-role=admin] #app[data-v=dia] .trio>.sec:has(.group.pad){flex:3 1 340px}
+  html[data-role=admin] #app[data-v=dia] .trio>.sec:first-child:has(.appt){flex:5 1 340px}
+  html[data-role=admin] #app[data-v=dia] .trio>.sec:first-child:has(.appt:nth-child(3)){flex:5 1 700px}
+  html[data-role=admin] #app[data-v=dia] .trio>.sec:first-child:has(.appt:nth-child(4)){flex:1 1 100%}
+  html[data-role=admin] #app[data-v=dia] .trio .empty{padding:14px 12px}
+  html[data-role=admin] #app[data-v=dia] .trio .empty b{font-size:14.5px;line-height:1.3}
+  html[data-role=admin] #app[data-v=dia] .trio .sechead span{white-space:nowrap}
+  /* ---------- Agenda ---------- */
+  html[data-role=admin] #app[data-v=ag]>.title{grid-column:1/7;grid-row:1;align-self:center;margin:6px 0 18px}
+  html[data-role=admin] #app[data-v=ag]>.agnav{grid-column:7/13;grid-row:1;margin:0 0 12px;align-self:center}
+  html[data-role=admin] #app[data-v=ag]>.agnav .agd b{font-size:18px}
+  html[data-role=admin] #app[data-v=ag]>.btn[onclick^="agSet"]{margin:0 0 12px}
+  html[data-role=admin] #app[data-v=ag]>.field{grid-column:span 3;margin:0 0 14px;align-self:end}
+  html[data-role=admin] #app[data-v=ag]>.cg-link{grid-column:span 3;margin:0 0 14px!important;align-self:end;width:auto!important;min-height:48px}
+  html[data-role=admin] #app[data-v=ag]>.row2{grid-column:span 6;grid-template-columns:repeat(4,minmax(0,1fr))!important;margin:0 0 14px;align-self:end}
+  html[data-role=admin] #app[data-v=ag]>.row2 .btn{margin:0;min-height:48px;font-size:14px;padding:0 8px;letter-spacing:.06em}
+  html[data-role=admin] #app[data-v=ag]>.blk{margin-bottom:10px}
+
+  /* ---------- Equipo ---------- */
+  html[data-role=admin] #app[data-v=eq]{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))!important;column-gap:22px}
+  html[data-role=admin] #app[data-v=eq]>*{grid-column:auto}
+  html[data-role=admin] #app[data-v=eq]>.title,html[data-role=admin] #app[data-v=eq]>.today,html[data-role=admin] #app[data-v=eq]>.btn{grid-column:1/-1}
+  html[data-role=admin] #app[data-v=eq]>.sec{margin-top:22px;align-self:stretch;display:flex;flex-direction:column}
+  html[data-role=admin] #app[data-v=eq]>.sec>.group{flex:1;display:flex;flex-direction:column}
+  html[data-role=admin] #app[data-v=eq]>.sec>.group>.btn{margin-top:auto!important;width:100%}
+  html[data-role=admin] #app[data-v=eq]>.sec>.group>.hrow:last-of-type{margin-bottom:12px}
+  html[data-role=admin] #app[data-v=eq]>.btn{margin-top:22px!important;min-width:260px}
+
+  /* ---------- Clientes ---------- */
+  html[data-role=admin] #app[data-v=cli]>.title{grid-column:1/8;margin-bottom:4px}
+  html[data-role=admin] #app[data-v=cli]>.sub{margin:0 0 16px!important}
+  html[data-role=admin] #app[data-v=cli]>.seg{grid-column:1/8;margin:0 0 14px!important;align-self:center}
+  html[data-role=admin] #app[data-v=cli]>.search{grid-column:8/13;margin:0 0 14px}
+  html[data-role=admin] #app[data-v=cli]>#cl{background:none!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none;backdrop-filter:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px 18px}
+  html[data-role=admin] #cl .lrow{width:auto;background:var(--gl)!important;border:1px solid var(--gl-bd)!important;border-radius:16px;box-shadow:inset 0 1px 0 var(--gl-hi),var(--gl-sh)}
+  html[data-role=admin] #cl .lrow::before{display:none}
+  html[data-role=admin] #cl .lrow:hover{border-color:var(--gold,#13b957)!important}
+  html[data-role=admin] #cl>.empty{grid-column:1/-1}
+
+  /* ---------- Finanzas ---------- */
+  html[data-role=admin] #app[data-v=fin]>div[style*="justify-content:flex-end"]{margin:0 0 4px!important}
+  html[data-role=admin] #app[data-v=fin]>.today{grid-column:1/8;grid-row:span 2;margin:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+  html[data-role=admin] #app[data-v=fin]>.seg{grid-column:8/13;margin:0!important}
+  html[data-role=admin] #app[data-v=fin]>.btn.primary{grid-column:8/13;width:100%!important;margin:12px 0 0!important;padding:0 16px;justify-self:stretch}
+  html[data-role=admin] #app[data-v=fin]>.group.pad:has(>.hrow:first-child){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px!important;column-gap:0}
+  html[data-role=admin] #app[data-v=fin]>.group.pad>.hrow{flex-direction:column;border-bottom:0;padding:6px 18px;gap:6px}
+  html[data-role=admin] #app[data-v=fin]>.group.pad>.hrow+.hrow{border-left:1px solid var(--line2)}
+  html[data-role=admin] #app[data-v=fin]>.group.pad>.hrow b{font-size:26px}
+  html[data-role=admin] #app[data-v=fin]>.sec{grid-column:span 6;align-self:stretch;display:flex;flex-direction:column}
+  html[data-role=admin] #app[data-v=fin]>.sec>.group{flex:1}
+  html[data-role=admin] #app[data-v=fin]>.sec:last-child{grid-column:1/-1}
+  html[data-role=admin] #app[data-v=fin]>.sec:last-child>.group{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  html[data-role=admin] #app[data-v=fin]>.sec:last-child>.group .lrow+.lrow::before{display:none}
+  html[data-role=admin] #app[data-v=fin] .group.pad:has(#gc){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;align-content:start}
+  html[data-role=admin] #app[data-v=fin] .group.pad:has(#gc)>*{grid-column:1/-1}
+  html[data-role=admin] #app[data-v=fin] .group.pad:has(#gc)>.field{grid-column:auto}
+  html[data-role=admin] #app[data-v=fin] .group.pad:has(#gc)>.field:first-child{margin-top:0}
+  html[data-role=admin] #app[data-v=fin] .group.pad:has(#gc)>.field:nth-child(2){margin-top:0}
+  html[data-role=admin] #app[data-v=fin] .group.pad:has(#gc) .btn{width:auto!important;min-width:220px;justify-self:start}
+
+  /* ---------- Fidelidad ---------- */
+  html[data-role=admin] #app[data-v=fid]{grid-template-columns:minmax(0,7fr) minmax(0,5fr)!important;column-gap:24px}
+  html[data-role=admin] #app[data-v=fid]>.title{grid-column:1/-1}
+  html[data-role=admin] #app[data-v=fid]>.sec{grid-column:2;margin-top:0;margin-bottom:22px}
+  html[data-role=admin] #app[data-v=fid]>.sec:nth-of-type(1){grid-column:1;grid-row:2/span 3}
+  html[data-role=admin] #app[data-v=fid] .group.pad:has(#fo){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:16px}
+  html[data-role=admin] #app[data-v=fid] .group.pad:has(#fo)>*{grid-column:1/-1}
+  html[data-role=admin] #app[data-v=fid] .group.pad:has(#fo)>.field:nth-child(-n+2){grid-column:auto;margin-top:0}
+  html[data-role=admin] #app[data-v=fid] .group.pad:has(#fo) .btn{width:auto!important;min-width:240px;justify-self:start}
+  html[data-role=admin] #app[data-v=fid] .group.pad a.btn{display:flex!important;width:100%}
+
+  /* ---------- Ajustes: columnas que se acomodan solas ---------- */
+  html[data-role=admin] #app[data-v=cfg]{column-width:380px;column-gap:26px}
+  html[data-role=admin] #app[data-v=cfg]>.title,html[data-role=admin] #app[data-v=cfg]>.group.pad:not(:has(.lrow)){column-span:all}
+  html[data-role=admin] #app[data-v=cfg]>.sec{break-inside:avoid;margin-top:0;margin-bottom:22px;display:block}
+  html[data-role=admin] #app[data-v=cfg]>.sec .btn{width:100%}
+  html[data-role=admin] #app[data-v=cfg] .pcard{break-inside:avoid}
+
+  /* ---------- Ganancias y Cuenta (barberos) ---------- */
+  html[data-role=admin] #app[data-v=gan]>.today{grid-column:1/-1;margin:0}
+  html[data-role=admin] #app[data-v=gan]>.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-role=admin] #app[data-v=mi]>.group{grid-column:1/8}
+  html[data-role=admin] #app[data-v=mi]>.group.pad{grid-column:1/8}
+
+  /* ---------- Ventanas emergentes: más anchas, con los campos en dos columnas ---------- */
+  .sheet{max-width:720px}
+  .sheet:has(.field+.field){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;align-content:start}
+  .sheet:has(.field+.field)>*{grid-column:1/-1}
+  .sheet:has(.field+.field)>.field{grid-column:auto}
+  .sheet:has(.field+.field)>.field:has(textarea,.seg,.svpick,.hhead,#lgp,#vph,#ph,#lgf,[id^=ft],.exs,.pq),
+  .sheet:has(.field+.field)>.field:has(label.hhead){grid-column:1/-1}
+  .sheet:has(.field+.field)>.field:first-of-type{margin-top:14px}
+  .sheet .btn.primary{justify-self:stretch}
+  /* horarios de atención: los 7 días en dos columnas */
+  .sheet:has(.hday)>.hday{grid-column:auto;margin:0 0 10px}
+  /* ficha del cliente: los 4 mensajes de WhatsApp en dos columnas */
+  .sheet:has(>a.btn[href*="wa.me"]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-content:start}
+  .sheet:has(>a.btn[href*="wa.me"])>*{grid-column:1/-1}
+  .sheet:has(>a.btn[href*="wa.me"])>a.btn[href*="wa.me"]{grid-column:auto}
+}
+@media (min-width:1700px){
+  html[data-role=admin] .wrap{max-width:1560px}
+  html[data-role=admin] #app[data-v=fin]>.sec{grid-column:span 4}
+  html[data-role=admin] #app[data-v=fin]>.sec:last-child{grid-column:1/-1}
+  html[data-role=admin] .sec:has(>.appt){grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
+}
