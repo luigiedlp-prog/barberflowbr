@@ -1,0 +1,16 @@
+<!doctype html><html lang="es" data-role="client"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f2f2f7"><title>Mis turnos · BarberFlowBR</title><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/desktop.css">
+<link rel="stylesheet" href="/fx-base.css"><link rel="stylesheet" href="/reservar/reservar-fx.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem('bp_theme')||'dark'}catch(e){}</script><link rel="stylesheet" href="/theme-bf.css"></head>
+<body><main class="wrap"><header class="bar"><span class="who"><img src="/logo.png" alt="" width="30" height="30" style="border-radius:50%;vertical-align:middle;margin-right:9px">Mis turnos</span></header><div id="app"><div class="group pad" style="margin-top:18px"><div class="field" style="margin-top:0"><label for="w">Tu WhatsApp</label><input id="w" inputmode="tel" placeholder="2477 201614"></div><p class="err" id="e"></p><button class="btn primary" onclick="load()">Ver mis turnos</button><div id="ps" style="margin-top:12px"></div></div><div id="l"></div><p class="hint" style="text-align:center;margin-top:16px"><a href="/reservar/">Volver a reservar</a><span id="lc" hidden> · <a href="/tarjeta/">Mi tarjeta de puntos</a></span></p></div></main><div id="toast" class="toast"></div>
+<script src="/common.js"></script>
+<script>
+try{$('w').value=localStorage.getItem('bp_whatsapp')||''}catch(e){}
+const wa=()=>formatWA($('w').value);
+var multi=false;async function load(){$('e').textContent='';try{const r=await api('/my-turns?wa='+wa());$('l').innerHTML=r.turns.length?(multi=new Set(r.turns.map(t=>t.cname)).size>1,r.turns).map(t=>`<div class="group pad" style="margin-top:12px"><b>${esc(t.service_name)}</b>${multi?`<div class="sub">Para: ${esc(t.cname)}</div>`:''}${t.items&&t.items.length?`<div class="sub">${t.items.map(i=>i.qty+' × '+esc(i.name)).join(' · ')}</div>`:''}<div class="sub">${esc(longDate(t.date))} · ${esc(t.time)} · ${esc(t.staff)}</div><div class="sub"><b>Total ${fmt(t.total)}</b></div><button class="btn" style="margin-top:10px" onclick="cancel('${t.id}')">Cancelar turno</button></div>`).join(''):'<div class="group pad" style="margin-top:12px"><b>No tenés turnos pendientes</b></div>'}catch(x){$('e').textContent=x.message}}
+Object.defineProperty(PUSH,'wa',{get:()=>wa(),set:()=>{}});
+PUSH.onchange=()=>{$('ps').innerHTML=PUSH.card('card')};
+PUSH.init(false);
+async function cancel(id,confirmed){if(!confirmed&&!confirm('¿Cancelar este turno?'))return;try{await post('/my-cancel',{id,wa:wa(),confirm:!!confirmed});toast('Turno cancelado');load()}catch(x){if(x.data&&x.data.late){if(confirm(x.message+'\n\n¿Cancelar igual?'))return cancel(id,true)}else $('e').textContent=x.message}}
+if($('w').value)load();
+</script><script src="/fx-base.js"></script>
+<script>fetch('/api/loy/card').then(function(r){return r.json()}).then(function(d){if(d&&d.active){var e=document.getElementById('lc');if(e)e.hidden=false}}).catch(function(){})</script>
+</body></html>
