@@ -604,7 +604,8 @@ async function lockHit(db, k, win) {
 __name(lockHit, "lockHit");
 var lockClear = /* @__PURE__ */ __name((db, k) => db.prepare("DELETE FROM bp_limits WHERE k=?").bind(k).run(), "lockClear");
 async function spamCheck(req, db, B, kind) {
-  if (B.website) throw err(400, "Solicitud inv\xE1lida");
+  const hpv = String(B.website || "").trim();
+  if (hpv && (/https?:\/\/|www\./i.test(hpv) || !hpv.includes("@") && /\.[a-z]{2,}(\/|\?|$)/i.test(hpv))) throw err(400, "Solicitud inv\xE1lida");
   const k = "book|" + await hash(ipOf(req));
   await lockCheck(db, k, 15, 10 * MIN);
   await lockHit(db, k, 10 * MIN);
